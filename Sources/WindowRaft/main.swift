@@ -11,6 +11,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     private var lastStop: String?
     /// The zoom while pinching, unrounded, so small pinches add up.
     private var pinchZoom: CGFloat?
+    /// After a size step with Snap to Corners on, where the picture is held so the button stays under
+    /// the pointer; it settles into the nearest corner when the pointer leaves it. Nil otherwise.
+    private var heldCenter: NSPoint?
+    /// The layout last applied to the panel.
+    private var lastLayout: Layout?
+    /// The button card's side: the side nearer the screen's edge where the picture was put (its
+    /// corner, or with free placement where it was dropped, changing only once a drag takes the
+    /// picture's center a margin past the screen's middle). Resizing keeps it, so the card stays put
+    /// and the picture grows and shrinks from it. Nil until first worked out.
+    private var cardOnLeft: Bool?
+    /// The same for top and bottom: the card is in the picture's corner nearest the screen's corner.
+    private var cardOnTop: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -30,10 +42,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         capture.delegate = self
         capture.onPickerClosed = { [weak self] in self?.hint.hide() }
         panel.pipView.onDragEnded = { [weak self] center in self?.dropped(at: center) }
+        panel.pipView.onDragMoved = { [weak self] center in self?.dragMoved(to: center) }
         panel.pipView.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         panel.pipView.onZoomSteps = { [weak self] steps in self?.zoom(by: steps) }
         panel.pipView.onPinch = { [weak self] m in self?.pinch(m) }
         panel.pipView.onPinchBegan = { [weak self] in self?.pinchZoom = nil }
+        panel.pipView.onToggleSnap = { [weak self] in self?.toggleSnapToCorners() }
+        panel.pipView.onSizeStep = { [weak self] step, control, anchor in self?.stepSize(step, control: control, anchor: anchor) }
+        // settled after the current layout finishes, and only if the pointer is still away
+        panel.pipView.onPointerLeft = { [weak self] in DispatchQueue.main.async { self?.settleHeld() } }
+        panel.acceptsMouseMovedEvents = true
+        // The card follows the pointer: every move, over this app's windows or others' (mouse moves
+        // need no permission to watch), is checked against the picture while it shows.
+        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp]) { [weak self] _ in self?.pointerMoved() }
+        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] e in self?.pointerMoved(); return e }
         applySharing()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in self?.relayout() }
@@ -325,6 +347,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
 
     /// Snap to Corners on: the picture settles into the nearest corner; off: it stays where dropped.
     @objc private func toggleSnapToCorners() {
+        heldCenter = nil
         let p: Placement = settings.placement == .corners ? .free : .corners
         // keep the picture where it is when freeing it; snap it to the nearest corner when anchoring it
         let center = pictureCenter
@@ -367,6 +390,67 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         relayout()
     }
 
+    /// The picture's larger and smaller buttons: one size choice up or down, as in the Size menu
+    /// (skipping choices that wouldn't change the picture), with the picture moved so the clicked
+    /// button stays under the pointer, ready for another click.
+    private func stepSize(_ step: Int, control: PictureControl, anchor: NSPoint) {
+        guard let next = Settings.effectiveStep(from: settings.sizePercent, step: step, height: height(at:)) else { return }
+        let start = pictureCenter
+        settings.sizePercent = next
+        let screen = self.screen
+        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { c in
+            Layout.make(screen: screen, aspect: aspect, sizePercent: next, shape: settings.shape, corner: settings.corner, freeCenter: c,
+                        cardOnLeft: cardSide(on: screen).left, cardOnTop: cardSide(on: screen).top)
+        }
+        if settings.placement == .free { settings.freeCenter = center } else { heldCenter = center }
+        relayout()
+    }
+
+    /// The pointer left the picture after size steps: with Snap to Corners on, it settles back into
+    /// its corner (the one it was resized from, so a picture that grew past the middle of the screen
+    /// doesn't jump to the other side).
+    private func settleHeld() {
+        guard heldCenter != nil, !panel.pipView.pointerIn else { return }
+        heldCenter = nil
+        relayout(animated: true)
+    }
+
+    /// While dragging: the card changes side once the picture's center is a margin past the middle
+    /// of its screen, sliding across under the still picture.
+    private func dragMoved(to center: NSPoint) {
+        guard let L = lastLayout, let current = cardOnLeft, let currentTop = cardOnTop else { return }
+        let target = NSScreen.screens.first { $0.frame.contains(center) } ?? screen
+        let left = Controls.side(current: current, centerX: center.x, area: target.visibleFrame)
+        let top = Controls.top(current: currentTop, centerY: center.y, area: target.visibleFrame)
+        guard left != current || top != currentTop else { return }
+        cardOnLeft = left
+        cardOnTop = top
+        let content = NSRect(x: center.x - L.content.width / 2, y: center.y - L.content.height / 2,
+                             width: L.content.width, height: L.content.height)
+        // a picture too wide for room beside it keeps its card inside, as it was
+        let next = Layout.build(content: content, shape: settings.shape, cardOnLeft: left, cardOnTop: top, cardInside: !L.controls.beside)
+        let before = panel.pipView.cardCenter
+        let old = panel.frame.origin
+        lastLayout = next
+        panel.setFrame(next.window, display: false)
+        let box = next.controls.card.boundingBoxOfPath
+        let after = NSPoint(x: next.window.minX + next.contentOrigin.x + box.midX, y: next.window.minY + next.contentOrigin.y + box.midY)
+        panel.pipView.apply(next, shape: settings.shape, scale: target.backingScaleFactor,
+                            slideFrom: before.map { CGVector(dx: $0.x - after.x, dy: $0.y - after.y) })
+        panel.pipView.setZoom(CGFloat(settings.zoomPercent) / 100)
+        panel.pipView.dragShifted(by: CGVector(dx: next.window.minX - old.x, dy: next.window.minY - old.y))
+    }
+
+    private func pointerMoved() {
+        guard panel.isVisible else { return }
+        panel.pipView.refreshPointer()
+    }
+
+    /// The picture's height at a size choice, on its screen now.
+    private func height(at size: Int) -> CGFloat {
+        Layout.make(screen: screen, aspect: aspect, sizePercent: size, shape: settings.shape, corner: settings.corner).content.height
+    }
+
     @objc private func setShape(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let s = Shape(rawValue: raw) else { return }
         settings.shape = s
@@ -382,25 +466,47 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
 
     /// The picture's center on screen now, or where it would go.
     private var pictureCenter: NSPoint {
-        if panel.isVisible { return NSPoint(x: panel.frame.midX, y: panel.frame.midY) }   // the window centers the picture
+        if panel.isVisible, let L = lastLayout {
+            return NSPoint(x: panel.frame.minX + L.contentOrigin.x + L.content.width / 2,
+                           y: panel.frame.minY + L.contentOrigin.y + L.content.height / 2)
+        }
         let L = currentLayout(on: screen)
         return NSPoint(x: L.content.midX, y: L.content.midY)
     }
 
+    /// The card's corner, worked out the first time from where the picture goes.
+    private func cardSide(on screen: NSScreen) -> (left: Bool, top: Bool) {
+        if let cardOnLeft, let cardOnTop { return (cardOnLeft, cardOnTop) }
+        let area = screen.visibleFrame
+        let side: (left: Bool, top: Bool)
+        if settings.placement == .free, let c = settings.freeCenter { side = (c.x < area.midX, c.y > area.midY) }
+        else { side = (settings.corner.isLeft, settings.corner.isTop) }
+        cardOnLeft = side.left
+        cardOnTop = side.top
+        return side
+    }
+
     private func currentLayout(on screen: NSScreen) -> Layout {
         Layout.make(screen: screen, aspect: aspect, sizePercent: settings.sizePercent, shape: settings.shape,
-                    corner: settings.corner, freeCenter: settings.placement == .free ? settings.freeCenter : nil)
+                    corner: settings.corner, freeCenter: heldCenter ?? (settings.placement == .free ? settings.freeCenter : nil),
+                    cardOnLeft: cardSide(on: screen).left, cardOnTop: cardSide(on: screen).top)
     }
 
     @discardableResult
     private func relayout(animated: Bool = false) -> CGSize {
         let screen = self.screen
         let L = currentLayout(on: screen)
-        let sameSize = panel.frame.size == L.window.size
+        // animated only if the picture keeps its place in the window (the card can change sides)
+        let sameSize = panel.frame.size == L.window.size && lastLayout?.contentOrigin == L.contentOrigin
         let zoom = CGFloat(settings.zoomPercent) / 100
+        panel.pipView.snapping = settings.placement == .corners
+        panel.pipView.canGrow = Settings.effectiveStep(from: settings.sizePercent, step: 1, height: height(at:)) != nil
+        panel.pipView.canShrink = Settings.effectiveStep(from: settings.sizePercent, step: -1, height: height(at:)) != nil
+        lastLayout = L
         panel.pipView.apply(L, shape: settings.shape, scale: screen.backingScaleFactor)
         panel.pipView.setZoom(zoom)
         panel.setFrame(L.window, display: true, animate: animated && sameSize && panel.isVisible)
+        panel.pipView.refreshPointer()
         let pixels = L.capturePixels(scale: screen.backingScaleFactor, aspect: aspect, shape: settings.shape, zoom: zoom)
         capture.setPixelSize(pixels)
         return pixels
@@ -410,6 +516,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     /// with free placement, left there (kept wholly on screen).
     private func dropped(at center: NSPoint) {
         pinchZoom = nil
+        heldCenter = nil
         let target = NSScreen.screens.first { $0.frame.contains(center) } ?? screen
         settings.screenID = target.displayID
         if settings.placement == .free {
@@ -420,6 +527,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         let area = target.visibleFrame
         let left = center.x < area.midX, top = center.y > area.midY
         settings.corner = top ? (left ? .topLeft : .topRight) : (left ? .bottomLeft : .bottomRight)
+        cardOnLeft = left              // the corner's own edges
+        cardOnTop = top
         relayout(animated: true)
     }
 
@@ -440,6 +549,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     }
 
     func captureDidEnd(reason: String?) {
+        heldCenter = nil
         panel.orderOut(nil)
         panel.pipView.clear()
         lastStop = reason

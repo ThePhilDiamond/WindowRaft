@@ -36,6 +36,23 @@ enum Shape: String, CaseIterable {
 /// The options, kept in the app's user defaults so they survive a relaunch.
 final class Settings {
     static let sizeChoices = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90]
+    /// The next size choice up (step 1) or down (step -1) from `current`; nil past the largest or smallest.
+    static func nextSize(from current: Int, step: Int) -> Int? {
+        step > 0 ? sizeChoices.first { $0 > current } : sizeChoices.last { $0 < current }
+    }
+
+    /// The nearest size choice up or down that actually changes the picture's height (`height` gives
+    /// the height a choice would have: a wide window stops growing before 90%, and no picture is
+    /// smaller than the card's column), or nil when none does.
+    static func effectiveStep(from current: Int, step: Int, height: (Int) -> CGFloat) -> Int? {
+        let now = height(current)
+        var size = current
+        while let next = nextSize(from: size, step: step) {
+            if abs(height(next) - now) >= 1 { return next }
+            size = next
+        }
+        return nil
+    }
     static let zoomChoices = [100, 125, 150, 200, 300, 400]
     static let zoomRange = 100...400
     private let defaults: UserDefaults

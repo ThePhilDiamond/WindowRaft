@@ -56,6 +56,34 @@ final class PiPView: NSView {
         didSet { if !noteEnabled { noteHideTimer?.invalidate(); showNote(false) } }
     }
 
+    /// The button card (see Controls): its background and three buttons, in one layer that sits
+    /// above the picture when the card is inside it, and behind it when the card slides out beside it.
+    private let controlsLayer = CALayer()
+    private let cardLayer = CAShapeLayer()
+    private let buttons: [PictureControl: PictureButton] = Dictionary(uniqueKeysWithValues: PictureControl.allCases.map { ($0, PictureButton()) })
+    static let cardFill: CGFloat = 0.5
+    private var pressedControl: PictureControl?
+    private var windowObservers: [NSObjectProtocol] = []
+    /// Whether the pointer is on the picture or the card's place: the card shows, and so does the
+    /// sharing note.
+    private(set) var pointerIn = false
+    /// Whether the picture snaps to corners, shown by the pin button's icon: a pin, or a crossed-out pin.
+    var snapping = true {
+        didSet { buttons[.pin]?.symbol = Self.pinSymbol(snapping: snapping) }
+    }
+    static func pinSymbol(snapping: Bool) -> String { snapping ? "pin.fill" : "pin.slash" }
+    /// Whether a size step would change the picture; a button that can't is dimmed and does nothing.
+    var canGrow = true { didSet { buttons[.larger]?.enabled = canGrow } }
+    var canShrink = true { didSet { buttons[.smaller]?.enabled = canShrink } }
+    /// A click on the pin button.
+    var onToggleSnap: (() -> Void)?
+    /// A click on larger (+1) or smaller (-1), with that button's center on screen.
+    var onSizeStep: ((Int, PictureControl, NSPoint) -> Void)?
+    /// The pointer has left the picture and the card's place.
+    var onPointerLeft: (() -> Void)?
+
+    /// Called as the picture is dragged, with its center in screen coordinates.
+    var onDragMoved: ((NSPoint) -> Void)?
     /// Called on release after a drag, with the picture's center in screen coordinates.
     var onDragEnded: ((NSPoint) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -79,6 +107,7 @@ final class PiPView: NSView {
         root.backgroundColor = NSColor.clear.cgColor
         for s in [ambient, contact] {
             s.shadowColor = NSColor.black.cgColor
+            s.zPosition = -2              // below the card when it sits behind the picture
             root.addSublayer(s)
         }
         video.backgroundColor = NSColor.black.cgColor
@@ -95,15 +124,24 @@ final class PiPView: NSView {
         noteText.truncationMode = .end
         note.addSublayer(noteText)
         video.addSublayer(note)      // inside the picture, so its shape clips it
+        buttons[.pin]?.symbol = Self.pinSymbol(snapping: snapping)
+        buttons[.smaller]?.symbol = "minus"
+        buttons[.larger]?.symbol = "plus"
+        cardLayer.fillColor = NSColor.black.withAlphaComponent(Self.cardFill).cgColor
+        controlsLayer.addSublayer(cardLayer)
+        for c in PictureControl.allCases { if let b = buttons[c] { controlsLayer.addSublayer(b.layer) } }
+        root.addSublayer(controlsLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func apply(_ L: Layout, shape: Shape, scale: CGFloat) {
+    /// - Parameter slideFrom: when the card changes corner under a still picture (while dragging),
+    ///   where on screen the card was, relative to its new place: it slides from there.
+    func apply(_ L: Layout, shape: Shape, scale: CGFloat, slideFrom: CGVector? = nil) {
         layout = L
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let r = CGRect(x: L.pad, y: L.pad, width: L.content.width, height: L.content.height)
+        let r = CGRect(origin: L.contentOrigin, size: L.content.size)
         let local = CGRect(origin: .zero, size: r.size)
         let radius = min(L.radius, r.width / 2, r.height / 2)
         let path = CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -137,8 +175,43 @@ final class PiPView: NSView {
         for l in [layer!, ambient, contact, video, outline] { l.contentsScale = scale }
         noteScale = scale
         layoutNote()
+        // the card: fixed size, placed from the picture's corner
+        controlsLayer.frame = CGRect(origin: .zero, size: L.window.size)
+        controlsLayer.zPosition = L.controls.beside ? -1 : 1
+        var move = CGAffineTransform(translationX: r.minX, y: r.minY)
+        cardLayer.path = L.controls.card.copy(using: &move)
+        let side = Controls.buttonSide
+        for c in PictureControl.allCases {
+            let frame = L.controls.centers[c].map { CGRect(x: r.minX + $0.x - side / 2, y: r.minY + $0.y - side / 2, width: side, height: side) }
+            buttons[c]?.place(frame, scale: scale)
+        }
+        for l in [controlsLayer, cardLayer] { l.contentsScale = scale }
+        showControls(animated: false)
         CATransaction.commit()
+        if let d = slideFrom, d.dx != 0 || d.dy != 0 {
+            let slide = CABasicAnimation(keyPath: "transform.translation")
+            slide.fromValue = NSValue(size: CGSize(width: d.dx, height: d.dy))
+            slide.toValue = NSValue(size: .zero)
+            slide.isAdditive = true
+            slide.duration = 0.22
+            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            controlsLayer.add(slide, forKey: "slide")
+        }
         updateTrackingAreas()
+    }
+
+    /// The card's center on screen (for a slide when it changes corner).
+    var cardCenter: NSPoint? {
+        guard let layout, let window else { return nil }
+        let b = layout.controls.card.boundingBoxOfPath
+        return NSPoint(x: window.frame.minX + layout.contentOrigin.x + b.midX, y: window.frame.minY + layout.contentOrigin.y + b.midY)
+    }
+
+    /// The window moved under a drag (the card changed side, so the window changed shape): the drag
+    /// continues from the window's new place.
+    func dragShifted(by d: CGVector) {
+        dragStartOrigin.x += d.dx
+        dragStartOrigin.y += d.dy
     }
 
     // MARK: The screen-share note
@@ -194,9 +267,11 @@ final class PiPView: NSView {
         }
         let pillW = min(room, (text.size().width + size * 1.6).rounded(.up))
         let pillH = (size * 1.8).rounded(.up)
-        let top = isCircle ? h * 0.16 : max(6, h * 0.05)
+        let top = Layout.noteTop(height: h, circle: isCircle)
         // the video layer's own coordinates: y up from its bottom
-        note.frame = CGRect(x: ((w - pillW) / 2).rounded(), y: (h - top - pillH).rounded(), width: pillW, height: pillH)
+        // at the top, or at the bottom when the button card is in a top corner of the picture
+        let noteLow = L.controls.top && !L.controls.beside
+        note.frame = CGRect(x: ((w - pillW) / 2).rounded(), y: (noteLow ? top : h - top - pillH).rounded(), width: pillW, height: pillH)
         note.cornerRadius = pillH / 2
         noteText.string = text
         noteText.frame = CGRect(x: size * 0.8, y: (pillH - text.size().height) / 2 - 0.5, width: pillW - size * 1.6, height: text.size().height + 1)
@@ -205,23 +280,126 @@ final class PiPView: NSView {
         CATransaction.commit()
     }
 
+    // MARK: The button card
+
+    /// A button's frame in this view's coordinates; nil when it isn't shown.
+    func controlFrame(_ c: PictureControl) -> CGRect? { buttons[c]?.frame }
+
+    /// The button under a point in this view's coordinates: within its circle and a point around
+    /// it, the same area that brightens it. Nothing while the card is tucked away.
+    func control(at p: NSPoint) -> PictureControl? {
+        guard let layout, !layout.controls.beside || pointerIn else { return nil }
+        return PictureControl.allCases.first { c in
+            controlFrame(c).map { hypot(p.x - $0.midX, p.y - $0.midY) <= $0.width / 2 + 1 } ?? false
+        }
+    }
+
+    /// A press and release on the same button, without dragging between, is a click on it.
+    /// A drag that starts on a button moves the picture, as anywhere else.
+    static func clicked(pressed: PictureControl?, moved: Bool, released: PictureControl?) -> PictureControl? {
+        guard let pressed, !moved, released == pressed else { return nil }
+        return pressed
+    }
+
+    private func act(_ c: PictureControl) {
+        guard buttons[c]?.enabled == true else { return }
+        switch c {
+        case .pin: onToggleSnap?()
+        case .smaller, .larger:
+            guard let f = controlFrame(c) else { return }
+            let origin = window?.frame.origin ?? .zero
+            let center = NSPoint(x: origin.x + f.midX, y: origin.y + f.midY)
+            onSizeStep?(c == .larger ? 1 : -1, c, center)
+        }
+    }
+
+    /// Inside the picture: the buttons always show (faint at rest) and the card's background only
+    /// while the pointer is in. Beside it: the card and buttons slide out from behind the picture
+    /// while the pointer is in, and back while it isn't.
+    private func showControls(animated: Bool) {
+        guard let layout else { return }
+        CATransaction.begin()
+        if animated { CATransaction.setAnimationDuration(0.18) } else { CATransaction.setDisableActions(true) }
+        if layout.controls.beside {
+            cardLayer.opacity = 1
+            controlsLayer.opacity = pointerIn ? 1 : 0
+            let t = layout.controls.tucked
+            controlsLayer.setAffineTransform(pointerIn ? .identity : CGAffineTransform(translationX: t.dx, y: t.dy))
+        } else {
+            controlsLayer.opacity = 1
+            controlsLayer.setAffineTransform(.identity)
+            cardLayer.opacity = pointerIn ? 1 : 0
+        }
+        CATransaction.commit()
+    }
+
+    /// Where the pointer is (in this view's coordinates; nil: not known). The card, the sharing
+    /// note and the buttons' brightness all follow from this one fact, so they can't disagree, and
+    /// nothing goes stale when the picture resizes or moves under a still pointer.
+    func pointerMoved(to p: NSPoint?) {
+        guard let layout else { return }
+        let o = layout.contentOrigin
+        let inArea = p.map { layout.pointerArea(contains: CGPoint(x: $0.x - o.x, y: $0.y - o.y)) } ?? false
+        if inArea != pointerIn {
+            pointerIn = inArea
+            hovering = inArea
+            if inArea { if noteEnabled { showNote(true) } } else if noteHideTimer?.isValid != true { showNote(false) }
+            showControls(animated: true)
+            if !inArea { onPointerLeft?() }
+        }
+        let over = inArea ? p.flatMap { control(at: $0) } : nil
+        for c in PictureControl.allCases { buttons[c]?.setBright(c == over) }
+    }
+
+    /// Reads the pointer's position now. Called on every pointer move (the app watches them), after
+    /// each layout, and when the window moves or resizes.
+    func refreshPointer() {
+        guard let window, window.isVisible else { return }
+        pointerMoved(to: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        for o in windowObservers { NotificationCenter.default.removeObserver(o) }
+        windowObservers = []
+        if let window {
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+                windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    self?.refreshPointer()
+                })
+            }
+        }
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas { removeTrackingArea(t) }
-        guard let L = layout else { return }
-        let r = CGRect(x: L.pad, y: L.pad, width: L.content.width, height: L.content.height)
-        addTrackingArea(NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                       owner: self))
+        // no pointer check here: during a layout the window still has its old frame (the app checks
+        // once the new frame is set)
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        if noteEnabled { showNote(true) }
-    }
+    override func mouseEntered(with event: NSEvent) { refreshPointer() }
+    override func mouseExited(with event: NSEvent) { refreshPointer() }
+    override func mouseMoved(with event: NSEvent) { refreshPointer() }
 
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        if noteHideTimer?.isValid != true { showNote(false) }
+    // For the selftest.
+    func button(_ c: PictureControl) -> PictureButton? { buttons[c] }
+    var pointerOnPicture: Bool { hovering }
+    var cardShowing: Bool { controlsLayer.opacity == 1 && (layout?.controls.beside == true || cardLayer.opacity == 1) }
+    var buttonsShowing: Bool { controlsLayer.opacity == 1 }
+    var noteShowing: Bool { note.opacity == 1 }
+    var noteFrame: CGRect { note.frame }
+    /// Beside the picture: the card above the shadows and below the picture. Inside: above the picture.
+    var cardLayeredRight: Bool {
+        guard let layout else { return false }
+        return layout.controls.beside
+            ? ambient.zPosition < controlsLayer.zPosition && contact.zPosition < controlsLayer.zPosition && controlsLayer.zPosition < video.zPosition
+            : controlsLayer.zPosition > video.zPosition && controlsLayer.zPosition > outline.zPosition
     }
+    /// Beside the picture with the pointer away: the card moved toward the picture, behind it.
+    var cardTucked: Bool { controlsLayer.affineTransform() != .identity }
 
     /// Shows the center of the picture, 1/zoom of it each way (1: the whole window).
     func setZoom(_ zoom: CGFloat) {
@@ -249,6 +427,7 @@ final class PiPView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        pressedControl = control(at: convert(event.locationInWindow, from: nil))
         dragStartMouse = NSEvent.mouseLocation
         dragStartOrigin = window?.frame.origin ?? .zero
         moved = false
@@ -261,13 +440,22 @@ final class PiPView: NSView {
         if !moved && hypot(dx, dy) < 3 { return }
         moved = true
         window.setFrameOrigin(NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy))
+        if let L = layout {
+            onDragMoved?(NSPoint(x: window.frame.minX + L.contentOrigin.x + L.content.width / 2,
+                                 y: window.frame.minY + L.contentOrigin.y + L.content.height / 2))
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { dragStartMouse = nil }
+        defer { dragStartMouse = nil; pressedControl = nil }
+        let released = control(at: convert(event.locationInWindow, from: nil))
+        if let c = Self.clicked(pressed: pressedControl, moved: moved, released: released) {
+            act(c)
+            return
+        }
         guard moved, let window, let L = layout else { return }
-        let center = NSPoint(x: window.frame.minX + L.pad + L.content.width / 2,
-                             y: window.frame.minY + L.pad + L.content.height / 2)
+        let center = NSPoint(x: window.frame.minX + L.contentOrigin.x + L.content.width / 2,
+                             y: window.frame.minY + L.contentOrigin.y + L.content.height / 2)
         onDragEnded?(center)
     }
 
