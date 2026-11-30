@@ -82,6 +82,8 @@ final class PiPView: NSView {
     /// The pointer has left the picture and the card's place.
     var onPointerLeft: (() -> Void)?
 
+    /// Called as the picture is dragged, with its center in screen coordinates.
+    var onDragMoved: ((NSPoint) -> Void)?
     /// Called on release after a drag, with the picture's center in screen coordinates.
     var onDragEnded: ((NSPoint) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -133,7 +135,9 @@ final class PiPView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func apply(_ L: Layout, shape: Shape, scale: CGFloat) {
+    /// - Parameter slideFrom: when the card changes side under a still picture (while dragging), how
+    ///   far to its right on screen the card was: it slides from there to its new place.
+    func apply(_ L: Layout, shape: Shape, scale: CGFloat, slideFrom: CGFloat? = nil) {
         layout = L
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -184,7 +188,29 @@ final class PiPView: NSView {
         for l in [controlsLayer, cardLayer] { l.contentsScale = scale }
         showControls(animated: false)
         CATransaction.commit()
+        if let dx = slideFrom, dx != 0 {
+            let slide = CABasicAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = dx
+            slide.toValue = 0
+            slide.isAdditive = true
+            slide.duration = 0.22
+            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            controlsLayer.add(slide, forKey: "slide")
+        }
         updateTrackingAreas()
+    }
+
+    /// The card's center on screen, x only (for a slide when it changes side).
+    var cardCenterX: CGFloat? {
+        guard let layout, let window else { return nil }
+        return window.frame.minX + layout.contentOrigin.x + layout.controls.card.boundingBoxOfPath.midX
+    }
+
+    /// The window moved under a drag (the card changed side, so the window changed shape): the drag
+    /// continues from the window's new place.
+    func dragShifted(by d: CGVector) {
+        dragStartOrigin.x += d.dx
+        dragStartOrigin.y += d.dy
     }
 
     // MARK: The screen-share note
@@ -410,6 +436,10 @@ final class PiPView: NSView {
         if !moved && hypot(dx, dy) < 3 { return }
         moved = true
         window.setFrameOrigin(NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy))
+        if let L = layout {
+            onDragMoved?(NSPoint(x: window.frame.minX + L.contentOrigin.x + L.content.width / 2,
+                                 y: window.frame.minY + L.contentOrigin.y + L.content.height / 2))
+        }
     }
 
     override func mouseUp(with event: NSEvent) {

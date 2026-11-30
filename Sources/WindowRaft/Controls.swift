@@ -2,11 +2,12 @@ import AppKit
 
 /// The button card on the picture: three 24-point buttons, Snap to Corners at the bottom with
 /// smaller and larger above it, on a dark card that is always the same size. Large pictures hold it
-/// inside their bottom corner on the side nearer the screen's edge (a curved band inside the edge of
-/// a circle), with the buttons
+/// inside a bottom corner (a curved band inside the edge of a circle), with the buttons
 /// faint and the card's background showing only while the pointer is near. Below 2.5 times the
-/// card's height it slides out beside the picture instead (a curved band around a circle), on the
-/// side with room on screen, while the pointer is on the picture or the card's place.
+/// card's height it slides out beside the picture instead (a curved band around a circle), while
+/// the pointer is on the picture or the card's place. Inside or beside, it is on one side, the
+/// card's side: the side nearer the screen's edge, decided where the picture is put and kept while
+/// it resizes (see `side`).
 /// All positions are in the picture's own coordinates: y up from its bottom, and beside the
 /// picture, outside its bounds.
 struct Controls {
@@ -39,18 +40,38 @@ struct Controls {
     var beside: Bool { placement == .right || placement == .left }
 
     /// - Parameters:
-    ///   - spaceRight, spaceLeft: the screen's room beside the picture on each side. Inside, the card
-    ///     goes on the side nearer the screen's edge (the one with less room; the right on a tie).
-    ///     Beside, it goes on the right if it fits there, else on the left if it fits there, else on
-    ///     the side with more room.
-    static func make(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool,
-                     spaceRight: CGFloat = .infinity, spaceLeft: CGFloat = .infinity) -> Controls {
+    ///   - onLeft: the card's side.
+    ///   - inside: put the card inside the picture even below 240 points, where it fits (for a picture
+    ///     too wide for the screen to have room beside it).
+    static func make(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool, onLeft: Bool, inside forceInside: Bool = false) -> Controls {
         let r = max(0, min(radius, w / 2, h / 2))
-        if h >= besideBelow, let inside = insideCard(width: w, height: h, radius: r, circle: circle) {
-            return spaceLeft < spaceRight ? inside.mirrored(width: w, as: .insideLeft) : inside
+        if h >= besideBelow || forceInside, let inside = insideCard(width: w, height: h, radius: r, circle: circle) {
+            return onLeft ? inside.mirrored(width: w, as: .insideLeft) : inside
         }
-        let onLeft = spaceRight >= besideExtent ? false : (spaceLeft >= besideExtent ? true : spaceLeft > spaceRight)
         return besideCard(width: w, height: h, radius: r, circle: circle, onLeft: onLeft)
+    }
+
+    /// How far the card's reach goes past each edge of a w by h picture.
+    func overhang(width w: CGFloat, height h: CGFloat) -> (left: CGFloat, right: CGFloat, below: CGFloat, above: CGFloat) {
+        let b = reachArea.boundingBoxOfPath
+        return (max(0, -b.minX).rounded(.up), max(0, b.maxX - w).rounded(.up), max(0, -b.minY).rounded(.up), max(0, b.maxY - h).rounded(.up))
+    }
+
+    /// How far past the screen's middle (as a share of the distance from the middle to the edge)
+    /// a dragged picture's center goes before its card changes side, so a quick drag that only
+    /// just crosses the middle doesn't flip it.
+    static let sideMargin: CGFloat = 0.25
+
+    /// The card's side for a picture centered at `x` on a screen whose usable area spans `area`:
+    /// the side nearer that edge, but kept (`current`) until the center is `sideMargin` past the
+    /// middle. Nil `current`: no side yet, so the nearer edge.
+    static func side(current: Bool?, centerX x: CGFloat, area: NSRect) -> Bool {
+        let band = sideMargin * area.width / 2
+        switch current {
+        case true?: return x < area.midX + band
+        case false?: return x < area.midX - band
+        case nil: return x < area.midX
+        }
     }
 
     /// The angle between neighbouring buttons on a circle of radius `rho`.

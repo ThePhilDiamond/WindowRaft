@@ -150,7 +150,8 @@ enum Selftest {
                             let at = "\(Int(screenH))-point screen, \(shape) \(aspect) \(size)% \(corner): \(w) x \(h), card \(k.placement)"
                             let side = Controls.buttonSide
                             if h < 100 { cardFail("under 100 points high at \(at)") }
-                            if h < 240 && !k.beside { cardFail("card inside below 240 points at \(at)") }
+                            let tooWide = w + Controls.besideExtent > vf.width - 2 * (screenH * 0.03).rounded()
+                            if h < 240 && !k.beside && !tooWide { cardFail("card inside below 240 points at \(at)") }
                             let cs = PictureControl.allCases.compactMap { k.centers[$0] }
                             if cs.count != 3 { cardFail("missing buttons at \(at)"); continue }
                             for (a, b) in zip(cs, cs.dropFirst()) where hypot(b.x - a.x, b.y - a.y) < side + Controls.gap - 0.5 || b.y <= a.y {
@@ -200,7 +201,11 @@ enum Selftest {
                                 let far = CGPoint(x: k.placement == .right ? w + Controls.besideExtent + 20 : -Controls.besideExtent - 20, y: pin.y)
                                 if !l.pointerArea(contains: gapPoint) || l.pointerArea(contains: far) { cardFail("pointer area misses the gap or reaches too far at \(at)") }
                             }
-                            if k.placement == .left && l.content.maxX + Controls.besideExtent <= vf.maxX { cardFail("card on the left with room on the right at \(at)") }
+                            let wantLeft = corner.isLeft
+                            if (k.placement == .left || k.placement == .insideLeft) != wantLeft { cardFail("card not on the corner's edge side at \(at)") }
+                            if k.beside && (reach.minX < vf.minX - 0.5 || reach.maxX > vf.maxX + 0.5 || reach.minY < vf.minY - 0.5 || reach.maxY > vf.maxY + 0.5) {
+                                cardFail("card off the screen at \(at)")
+                            }
                         }
                     }
                 }
@@ -208,20 +213,34 @@ enum Selftest {
         }
         check(cardOK, "the button card is placed inside or beside every picture as designed\(cardWhy.isEmpty ? "" : ", not at " + cardWhy)")
         let sf956 = NSRect(x: 0, y: 0, width: 1470, height: 956), vf956 = NSRect(x: 0, y: 0, width: 1470, height: 923)
-        func air(_ size: Int, _ shape: Shape = .rounded, _ aspect: CGFloat = 16.0 / 9.0, _ corner: Corner = .bottomRight, _ center: NSPoint? = nil) -> Layout {
-            Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: aspect, sizePercent: size, shape: shape, corner: corner, freeCenter: center)
+        func air(_ size: Int, _ shape: Shape = .rounded, _ aspect: CGFloat = 16.0 / 9.0, _ corner: Corner = .bottomRight, _ center: NSPoint? = nil,
+                 _ onLeft: Bool? = nil) -> Layout {
+            Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: aspect, sizePercent: size, shape: shape, corner: corner, freeCenter: center,
+                        cardOnLeft: onLeft)
         }
         check(air(20).controls.beside && air(25).controls.beside && !air(30).controls.beside && air(25, .circle).controls.beside && !air(30, .circle).controls.beside
               && air(10).content.height == 100,
               "on a 13-inch MacBook Air, the card is beside the picture up to 25% (239 points) and inside from 30% (287); 10% is the 100-point minimum")
-        check(air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 400)).controls.placement == .right
-              && air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1300, y: 400)).controls.placement == .left
-              && air(20, .circle, 16.0 / 9.0, .bottomRight, NSPoint(x: 1400, y: 400)).controls.placement == .left
-              && air(20, .rounded, 16.0 / 9.0, .bottomLeft).controls.placement == .right
-              && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 10, spaceLeft: 30).placement == .left
-              && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 30, spaceLeft: 10).placement == .right
-              && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 0, spaceLeft: 100).placement == .left,
-              "the card goes beside the picture on the right, on the left when only the left has room, and else on the side with more room")
+// The card's side: the side nearer the screen's edge, with room made for a card beside the picture,
+        // kept until a dragged picture's center is a quarter of the way past the middle toward the other edge.
+        let br = air(20), blc = air(20, .rounded, 16.0 / 9.0, .bottomLeft), tlc = air(20, .circle, 16.0 / 9.0, .topLeft)
+        check(br.controls.placement == .right && blc.controls.placement == .left && tlc.controls.placement == .left
+              && [br, blc, tlc, air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1460, y: 400)), air(10, .circle, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 0)),
+                  air(25, .rounded, 6, .bottomLeft), air(25, .rounded, 6, .bottomLeft, NSPoint(x: 0, y: 400))].allSatisfy { l in
+                      vf956.contains(l.controls.reachArea.boundingBoxOfPath.offsetBy(dx: l.content.minX, dy: l.content.minY)) && l.content.minX == l.content.minX.rounded()
+                  }
+              && air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 400)).controls.placement == .left
+              && !air(25, .rounded, 6, .bottomLeft).controls.beside,
+              "beside a small picture the card slides out on the side nearer the screen's edge, with room kept for it on screen (a picture too wide for that has it inside)")
+        check(Controls.side(current: false, centerX: 600, area: vf956) == false && Controls.side(current: false, centerX: 550, area: vf956) == true
+              && Controls.side(current: true, centerX: 870, area: vf956) == true && Controls.side(current: true, centerX: 920, area: vf956) == false
+              && Controls.side(current: nil, centerX: 700, area: vf956) == true && Controls.side(current: nil, centerX: 800, area: vf956) == false,
+              "a dragged card changes side only once the picture's center is a quarter of the way past the middle")
+        let mid = NSRect(x: 600, y: 300, width: 191 * 16 / 9, height: 191)
+        let asRight = Layout.build(content: mid, shape: .rounded, cardOnLeft: false), asLeft = Layout.build(content: mid, shape: .rounded, cardOnLeft: true)
+        check(asRight.content == mid && asLeft.content == mid && asRight.controls.placement == .right && asLeft.controls.placement == .left
+              && asLeft.window.contains(asLeft.controls.reachArea.boundingBoxOfPath.offsetBy(dx: mid.minX, dy: mid.minY)),
+              "when the card changes side under a dragged picture, the picture stays put and the window takes in the card")
         check(air(30).controls.placement == .insideRight && air(30, .rounded, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
               && air(30, .rounded, 16.0 / 9.0, .topLeft).controls.placement == .insideLeft && air(30, .circle, 16.0 / 9.0, .topRight).controls.placement == .insideRight
               && air(30, .circle, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
@@ -250,12 +269,14 @@ enum Selftest {
                 for size in Settings.sizeChoices {
                     for (control, step) in [(PictureControl.larger, 1), (.smaller, -1)] {
                         guard let next = Settings.nextSize(from: size, step: step) else { continue }
-                        let before = air(size, shape, 16.0 / 9.0, corner)
+                        let before = air(size, shape, 16.0 / 9.0, corner, nil, corner.isLeft)
                         guard let c0 = before.controls.centers[control] else { anchorOK = false; continue }
                         let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
                         let start = NSPoint(x: before.content.midX, y: before.content.midY)
-                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { air(next, shape, 16.0 / 9.0, corner, $0) }
-                        let after = air(next, shape, 16.0 / 9.0, corner, center)
+                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { air(next, shape, 16.0 / 9.0, corner, $0, corner.isLeft) }
+                        let after = air(next, shape, 16.0 / 9.0, corner, center, corner.isLeft)
+                        if before.controls.placement != after.controls.placement
+                            && !(before.controls.beside != after.controls.beside) { anchorOK = false; anchorWhy = "\(shape) \(corner) \(size)%: the card changed side while resizing" }
                         guard let c1 = after.controls.centers[control] else { anchorOK = false; continue }
                         let p = NSPoint(x: after.content.minX + c1.x, y: after.content.minY + c1.y)
                         let atEdge = after.content.minX <= vf956.minX + 0.5 || after.content.maxX >= vf956.maxX - 0.5
@@ -268,7 +289,7 @@ enum Selftest {
             }
         }
         check(anchorOK, "a size step keeps the clicked button under the pointer\(anchorWhy.isEmpty ? "" : ", not at " + anchorWhy)")
-        // where the first pass lands against the screen's edge and the card changes side, a second pass puts it right
+        // near the screen's edge, where the picture first lands clamped, the correction still puts the button right
         do {
             let before = air(15, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1350, y: 100))
             let c0 = before.controls.centers[.smaller] ?? .zero
@@ -279,7 +300,7 @@ enum Selftest {
             let after = air(10, .rounded, 16.0 / 9.0, .bottomRight, center)
             let c1 = after.controls.centers[.smaller] ?? .zero
             check(hypot(after.content.minX + c1.x - anchor.x, after.content.minY + c1.y - anchor.y) <= 1,
-                  "a size step that moves the card to the other side still ends with the button under the pointer")
+                  "a size step near the screen's edge still ends with the button under the pointer")
         }
 
         // The card in a view: the pointer brings it, its buttons click, and leaving reports once.

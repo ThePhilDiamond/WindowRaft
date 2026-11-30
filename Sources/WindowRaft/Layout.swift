@@ -28,18 +28,15 @@ struct Layout {
     }
 
     /// For a size step on a button: the picture's center that puts that button's center at `anchor`
-    /// (on screen), so it stays under the pointer. `make` gives the layout for a center (clamped on
-    /// screen, which can move the button after all); two passes, as the card's side can change.
+    /// (on screen), so it stays under the pointer. `make` gives the layout for a center; the
+    /// correction is taken from where the picture actually landed, so a picture stopped by the
+    /// screen's edge ends as close as the edge allows. (The card keeps its side while resizing, so
+    /// the button's place in the picture doesn't change with where the picture goes.)
     static func anchoredCenter(anchor: NSPoint, control: PictureControl, start: NSPoint, make: (NSPoint) -> Layout) -> NSPoint {
-        var center = start
-        for _ in 0..<2 {
-            let L = make(center)
-            guard let c = L.controls.centers[control] else { return center }
-            // from where the picture actually landed (the screen's edge may have stopped it)
-            center = NSPoint(x: L.content.midX + anchor.x - (L.content.minX + c.x),
-                             y: L.content.midY + anchor.y - (L.content.minY + c.y))
-        }
-        return center
+        let L = make(start)
+        guard let c = L.controls.centers[control] else { return start }
+        return NSPoint(x: L.content.midX + anchor.x - (L.content.minX + c.x),
+                       y: L.content.midY + anchor.y - (L.content.minY + c.y))
     }
 
     // The floating effect: a wide, soft shadow that lifts the picture off the
@@ -53,17 +50,20 @@ struct Layout {
 
     /// - Parameters:
     ///   - aspect: the captured window's width over its height.
-    static func make(screen: NSScreen, aspect: CGFloat, sizePercent: Int, shape: Shape, corner: Corner, freeCenter: NSPoint? = nil) -> Layout {
+    static func make(screen: NSScreen, aspect: CGFloat, sizePercent: Int, shape: Shape, corner: Corner, freeCenter: NSPoint? = nil,
+                     cardOnLeft: Bool? = nil) -> Layout {
         make(screenFrame: screen.frame, visibleFrame: screen.visibleFrame, aspect: aspect,
-             sizePercent: sizePercent, shape: shape, corner: corner, freeCenter: freeCenter)
+             sizePercent: sizePercent, shape: shape, corner: corner, freeCenter: freeCenter, cardOnLeft: cardOnLeft)
     }
 
     /// - Parameters:
     ///   - visibleFrame: the part of the screen clear of the menu bar and Dock.
     ///   - freeCenter: with free placement, where the picture's center goes; it is kept wholly
     ///     inside the area clear of the menu bar and Dock. Nil: the corner, with its margin.
+    ///   - cardOnLeft: the button card's side; nil: the side nearer the screen's edge. When the card
+    ///     is beside the picture, the picture keeps room for it on that side of the screen.
     static func make(screenFrame: NSRect, visibleFrame area: NSRect, aspect: CGFloat, sizePercent: Int,
-                     shape: Shape, corner: Corner, freeCenter: NSPoint? = nil) -> Layout {
+                     shape: Shape, corner: Corner, freeCenter: NSPoint? = nil, cardOnLeft: Bool? = nil) -> Layout {
         let screenHeight = screenFrame.height
         let margin = (screenHeight * 0.03).rounded()
 
@@ -77,19 +77,34 @@ struct Layout {
         if h > maxH { w = (w * maxH / h).rounded(); h = maxH }
         if shape == .circle { w = min(w, h); h = w }
 
-        var x = corner.isLeft ? area.minX + margin : area.maxX - margin - w
-        var y = corner.isTop ? area.maxY - margin - h : area.minY + margin
-        if let p = freeCenter {
-            x = min(max((p.x - w / 2).rounded(), area.minX), area.maxX - w)
-            y = min(max((p.y - h / 2).rounded(), area.minY), area.maxY - h)
+        let radius: CGFloat = shape == .circle ? h / 2 : shape == .rounded ? (h * 0.12).rounded() : 0
+        let onLeft = cardOnLeft ?? (freeCenter.map { $0.x < area.midX } ?? corner.isLeft)
+        // A card beside the picture needs room on screen past the picture's edges: kept on the card's
+        // side (and above or below, where a circle's curved card reaches past it). A picture too wide
+        // for that room has its card inside it instead, where it fits.
+        var inside = false
+        var o = Controls.make(width: w, height: h, radius: radius, circle: shape == .circle, onLeft: onLeft).overhang(width: w, height: h)
+        if w + o.left + o.right > area.width - 2 * margin {
+            inside = true
+            o = Controls.make(width: w, height: h, radius: radius, circle: shape == .circle, onLeft: onLeft, inside: true).overhang(width: w, height: h)
         }
-        let content = NSRect(x: x, y: y, width: w, height: h)
+        var x = corner.isLeft ? area.minX + max(margin, o.left) : area.maxX - max(margin, o.right) - w
+        var y = corner.isTop ? area.maxY - max(margin, o.above) - h : area.minY + max(margin, o.below)
+        if let p = freeCenter {
+            x = min(max((p.x - w / 2).rounded(), area.minX + o.left), area.maxX - o.right - w)
+            y = min(max((p.y - h / 2).rounded(), area.minY + o.below), area.maxY - o.above - h)
+        }
+        return build(content: NSRect(x: x, y: y, width: w, height: h), shape: shape, cardOnLeft: onLeft, cardInside: inside)
+    }
 
+    /// The layout for a picture at `content` (on screen) with its card on one side: its shadows,
+    /// card, and window. Used directly while dragging, when the card changes side under a still picture.
+    static func build(content: NSRect, shape: Shape, cardOnLeft onLeft: Bool, cardInside: Bool = false) -> Layout {
+        let w = content.width, h = content.height
         let radius: CGFloat = shape == .circle ? h / 2 : shape == .rounded ? (h * 0.12).rounded() : 0
         // Room for the ambient shadow: about three blur radii plus its drop.
         let pad = (3 * max(4, h * 0.10) + h * 0.04).rounded(.up)
-        let controls = Controls.make(width: w, height: h, radius: radius, circle: shape == .circle,
-                                     spaceRight: area.maxX - content.maxX, spaceLeft: content.minX - area.minX)
+        let controls = Controls.make(width: w, height: h, radius: radius, circle: shape == .circle, onLeft: onLeft, inside: cardInside)
         // the window: the picture and its shadow room, and the card's reach when it is beside the picture
         var window = content.insetBy(dx: -pad, dy: -pad)
         if controls.beside {
