@@ -172,7 +172,10 @@ enum Selftest {
                                     let q = NSPoint(x: min(max(c.x, R), w - R), y: min(max(c.y, R), h - R))
                                     let inside = c.x >= rho && c.x <= w - rho && c.y >= rho && c.y <= h - rho
                                         && (R <= rho || hypot(c.x - q.x, c.y - q.y) <= R - rho)
-                                    if !inside || c.y + side / 2 >= noteBottom { cardFail("a button outside the shape or under the note at \(at)") }
+                                    // the note is at the top, or at the bottom under a card in a top corner
+                                    let noteLowTop = (isCircle ? h * 0.16 : max(6, h * 0.05)) + 20
+                                    let clear = k.top ? c.y - side / 2 > noteLowTop : c.y + side / 2 < noteBottom
+                                    if !inside || !clear { cardFail("a button outside the shape or under the note at \(at)") }
                                 }
                                 if !l.pointerArea(contains: c) { cardFail("a button outside the pointer area at \(at)") }
                             }
@@ -202,7 +205,7 @@ enum Selftest {
                                 if !l.pointerArea(contains: gapPoint) || l.pointerArea(contains: far) { cardFail("pointer area misses the gap or reaches too far at \(at)") }
                             }
                             let wantLeft = corner.isLeft
-                            if (k.placement == .left || k.placement == .insideLeft) != wantLeft { cardFail("card not on the corner's edge side at \(at)") }
+                            if (k.placement == .left || k.placement == .insideLeft) != wantLeft || k.top != corner.isTop { cardFail("card not in the corner's edge side at \(at)") }
                             if k.beside && (reach.minX < vf.minX - 0.5 || reach.maxX > vf.maxX + 0.5 || reach.minY < vf.minY - 0.5 || reach.maxY > vf.maxY + 0.5) {
                                 cardFail("card off the screen at \(at)")
                             }
@@ -214,9 +217,16 @@ enum Selftest {
         check(cardOK, "the button card is placed inside or beside every picture as designed\(cardWhy.isEmpty ? "" : ", not at " + cardWhy)")
         let sf956 = NSRect(x: 0, y: 0, width: 1470, height: 956), vf956 = NSRect(x: 0, y: 0, width: 1470, height: 923)
         func air(_ size: Int, _ shape: Shape = .rounded, _ aspect: CGFloat = 16.0 / 9.0, _ corner: Corner = .bottomRight, _ center: NSPoint? = nil,
-                 _ onLeft: Bool? = nil) -> Layout {
+                 _ onLeft: Bool? = nil, _ onTop: Bool? = nil) -> Layout {
             Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: aspect, sizePercent: size, shape: shape, corner: corner, freeCenter: center,
-                        cardOnLeft: onLeft)
+                        cardOnLeft: onLeft, cardOnTop: onTop)
+        }
+        func makeViewForNote(_ l: Layout) -> PiPView {
+            let v = PiPView()
+            v.frame = CGRect(origin: .zero, size: l.window.size)
+            v.setNote(["Hidden from screen sharing"])
+            v.apply(l, shape: .rounded, scale: 2)
+            return v
         }
         check(air(20).controls.beside && air(25).controls.beside && !air(30).controls.beside && air(25, .circle).controls.beside && !air(30, .circle).controls.beside
               && air(10).content.height == 100,
@@ -234,8 +244,33 @@ enum Selftest {
               "beside a small picture the card slides out on the side nearer the screen's edge, with room kept for it on screen (a picture too wide for that has it inside)")
         check(Controls.side(current: false, centerX: 600, area: vf956) == false && Controls.side(current: false, centerX: 550, area: vf956) == true
               && Controls.side(current: true, centerX: 870, area: vf956) == true && Controls.side(current: true, centerX: 920, area: vf956) == false
-              && Controls.side(current: nil, centerX: 700, area: vf956) == true && Controls.side(current: nil, centerX: 800, area: vf956) == false,
-              "a dragged card changes side only once the picture's center is a quarter of the way past the middle")
+              && Controls.side(current: nil, centerX: 700, area: vf956) == true && Controls.side(current: nil, centerX: 800, area: vf956) == false
+              && Controls.top(current: false, centerY: 520, area: vf956) == false && Controls.top(current: false, centerY: 580, area: vf956) == true
+              && Controls.top(current: true, centerY: 400, area: vf956) == true && Controls.top(current: true, centerY: 340, area: vf956) == false
+              && Controls.top(current: nil, centerY: 470, area: vf956) == true,
+              "a dragged card changes side or end only once the picture's center is a quarter of the way past the middle")
+        // a card in a top corner: the note moves to the bottom; the buttons keep plus above minus; plus in a
+        // top corner keeps its button under the pointer
+        let topCard = air(30, .rounded, 16.0 / 9.0, .topRight), topView = makeViewForNote(topCard)
+        let tb = topCard.controls
+        check(tb.top && (tb.centers[.larger]?.y ?? 0) > (tb.centers[.smaller]?.y ?? 0) && (tb.centers[.smaller]?.y ?? 0) > (tb.centers[.pin]?.y ?? 0)
+              && (tb.centers[.pin]?.y ?? 0) > topCard.content.height / 2
+              && topView.noteFrame.maxY < topCard.content.height / 2 && makeViewForNote(air(30)).noteFrame.minY > air(30).content.height / 2,
+              "in a top corner the card is at the picture's top, plus above minus, and the sharing note moves to the bottom")
+        do {
+            let before = air(30, .rounded, 16.0 / 9.0, .topLeft, nil, true)
+            let c0 = before.controls.centers[.larger] ?? .zero
+            let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
+            let center = Layout.anchoredCenter(anchor: anchor, control: .larger, start: NSPoint(x: before.content.midX, y: before.content.midY)) {
+                Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: 16.0 / 9.0, sizePercent: 35, shape: .rounded, corner: .topLeft, freeCenter: $0,
+                            cardOnLeft: true, cardOnTop: true)
+            }
+            let after = Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: 16.0 / 9.0, sizePercent: 35, shape: .rounded, corner: .topLeft,
+                                    freeCenter: center, cardOnLeft: true, cardOnTop: true)
+            let c1 = after.controls.centers[.larger] ?? .zero
+            check(hypot(after.content.minX + c1.x - anchor.x, after.content.minY + c1.y - anchor.y) <= 1,
+                  "plus in a top corner keeps its button under the pointer")
+        }
         let mid = NSRect(x: 600, y: 300, width: 191 * 16 / 9, height: 191)
         let asRight = Layout.build(content: mid, shape: .rounded, cardOnLeft: false), asLeft = Layout.build(content: mid, shape: .rounded, cardOnLeft: true)
         check(asRight.content == mid && asLeft.content == mid && asRight.controls.placement == .right && asLeft.controls.placement == .left
@@ -269,12 +304,12 @@ enum Selftest {
                 for size in Settings.sizeChoices {
                     for (control, step) in [(PictureControl.larger, 1), (.smaller, -1)] {
                         guard let next = Settings.nextSize(from: size, step: step) else { continue }
-                        let before = air(size, shape, 16.0 / 9.0, corner, nil, corner.isLeft)
+                        let before = air(size, shape, 16.0 / 9.0, corner, nil, corner.isLeft, corner.isTop)
                         guard let c0 = before.controls.centers[control] else { anchorOK = false; continue }
                         let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
                         let start = NSPoint(x: before.content.midX, y: before.content.midY)
-                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { air(next, shape, 16.0 / 9.0, corner, $0, corner.isLeft) }
-                        let after = air(next, shape, 16.0 / 9.0, corner, center, corner.isLeft)
+                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { air(next, shape, 16.0 / 9.0, corner, $0, corner.isLeft, corner.isTop) }
+                        let after = air(next, shape, 16.0 / 9.0, corner, center, corner.isLeft, corner.isTop)
                         if before.controls.placement != after.controls.placement
                             && !(before.controls.beside != after.controls.beside) { anchorOK = false; anchorWhy = "\(shape) \(corner) \(size)%: the card changed side while resizing" }
                         guard let c1 = after.controls.centers[control] else { anchorOK = false; continue }

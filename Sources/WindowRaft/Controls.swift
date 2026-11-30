@@ -28,6 +28,8 @@ struct Controls {
     /// Inside the picture's bottom-right or bottom-left corner, or beside it on the right or left.
     enum Placement: Equatable { case insideRight, insideLeft, right, left }
     let placement: Placement
+    /// Whether the card is at the picture's top (a top corner), not its bottom.
+    var top = false
     /// Each button's center.
     let centers: [PictureControl: CGPoint]
     /// The card's outline.
@@ -40,15 +42,30 @@ struct Controls {
     var beside: Bool { placement == .right || placement == .left }
 
     /// - Parameters:
-    ///   - onLeft: the card's side.
+    ///   - onLeft, onTop: the card's corner.
     ///   - inside: put the card inside the picture even below 240 points, where it fits (for a picture
     ///     too wide for the screen to have room beside it).
-    static func make(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool, onLeft: Bool, inside forceInside: Bool = false) -> Controls {
+    static func make(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool, onLeft: Bool, onTop: Bool = false,
+                     inside forceInside: Bool = false) -> Controls {
         let r = max(0, min(radius, w / 2, h / 2))
+        var card: Controls
         if h >= besideBelow || forceInside, let inside = insideCard(width: w, height: h, radius: r, circle: circle) {
-            return onLeft ? inside.mirrored(width: w, as: .insideLeft) : inside
+            card = onLeft ? inside.mirrored(width: w, as: .insideLeft) : inside
+        } else {
+            card = besideCard(width: w, height: h, radius: r, circle: circle, onLeft: onLeft)
         }
-        return besideCard(width: w, height: h, radius: r, circle: circle, onLeft: onLeft)
+        return onTop ? card.flipped(height: h) : card
+    }
+
+    /// The same card reflected top for bottom, for a top corner. The buttons keep their order up the
+    /// column (larger at the top, then smaller, then Snap to Corners), so plus is always above minus.
+    private func flipped(height h: CGFloat) -> Controls {
+        var m = CGAffineTransform(translationX: 0, y: h).scaledBy(x: 1, y: -1)
+        let ys = centers.values.map { CGPoint(x: $0.x, y: h - $0.y) }.sorted { $0.y < $1.y }
+        var c = Controls(placement: placement, centers: zip(PictureControl.allCases, ys).reduce(into: [:]) { $0[$1.0] = $1.1 },
+                         card: card.copy(using: &m) ?? card, reachArea: reachArea.copy(using: &m) ?? reachArea, tucked: tucked)
+        c.top = true
+        return c
     }
 
     /// How far the card's reach goes past each edge of a w by h picture.
@@ -62,15 +79,24 @@ struct Controls {
     /// just crosses the middle doesn't flip it.
     static let sideMargin: CGFloat = 0.25
 
-    /// The card's side for a picture centered at `x` on a screen whose usable area spans `area`:
-    /// the side nearer that edge, but kept (`current`) until the center is `sideMargin` past the
-    /// middle. Nil `current`: no side yet, so the nearer edge.
+    /// The card's side for a picture centered at `x` on a screen whose usable area spans `area`
+    /// (true: left): the side nearer that edge, but kept (`current`) until the center is
+    /// `sideMargin` past the middle. Nil `current`: no side yet, so the nearer edge.
     static func side(current: Bool?, centerX x: CGFloat, area: NSRect) -> Bool {
-        let band = sideMargin * area.width / 2
+        nearLow(current: current, at: x, low: area.minX, high: area.maxX)
+    }
+
+    /// The same for top and bottom (true: top).
+    static func top(current: Bool?, centerY y: CGFloat, area: NSRect) -> Bool {
+        !nearLow(current: current.map { !$0 }, at: y, low: area.minY, high: area.maxY)
+    }
+
+    private static func nearLow(current: Bool?, at v: CGFloat, low: CGFloat, high: CGFloat) -> Bool {
+        let mid = (low + high) / 2, band = sideMargin * (high - low) / 2
         switch current {
-        case true?: return x < area.midX + band
-        case false?: return x < area.midX - band
-        case nil: return x < area.midX
+        case true?: return v < mid + band
+        case false?: return v < mid - band
+        case nil: return v < mid
         }
     }
 
@@ -121,6 +147,7 @@ struct Controls {
     /// The same card reflected across the picture's middle (left for right).
     private func mirrored(width w: CGFloat, as p: Placement) -> Controls {
         var m = CGAffineTransform(translationX: w, y: 0).scaledBy(x: -1, y: 1)
+        // (mirrored before any flip to the top, so `top` is still false here)
         return Controls(placement: p, centers: centers.mapValues { CGPoint(x: w - $0.x, y: $0.y) },
                         card: card.copy(using: &m) ?? card, reachArea: reachArea.copy(using: &m) ?? reachArea,
                         tucked: CGVector(dx: -tucked.dx, dy: tucked.dy))

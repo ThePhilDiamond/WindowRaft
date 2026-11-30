@@ -135,9 +135,9 @@ final class PiPView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// - Parameter slideFrom: when the card changes side under a still picture (while dragging), how
-    ///   far to its right on screen the card was: it slides from there to its new place.
-    func apply(_ L: Layout, shape: Shape, scale: CGFloat, slideFrom: CGFloat? = nil) {
+    /// - Parameter slideFrom: when the card changes corner under a still picture (while dragging),
+    ///   where on screen the card was, relative to its new place: it slides from there.
+    func apply(_ L: Layout, shape: Shape, scale: CGFloat, slideFrom: CGVector? = nil) {
         layout = L
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -188,10 +188,10 @@ final class PiPView: NSView {
         for l in [controlsLayer, cardLayer] { l.contentsScale = scale }
         showControls(animated: false)
         CATransaction.commit()
-        if let dx = slideFrom, dx != 0 {
-            let slide = CABasicAnimation(keyPath: "transform.translation.x")
-            slide.fromValue = dx
-            slide.toValue = 0
+        if let d = slideFrom, d.dx != 0 || d.dy != 0 {
+            let slide = CABasicAnimation(keyPath: "transform.translation")
+            slide.fromValue = NSValue(size: CGSize(width: d.dx, height: d.dy))
+            slide.toValue = NSValue(size: .zero)
             slide.isAdditive = true
             slide.duration = 0.22
             slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -200,10 +200,11 @@ final class PiPView: NSView {
         updateTrackingAreas()
     }
 
-    /// The card's center on screen, x only (for a slide when it changes side).
-    var cardCenterX: CGFloat? {
+    /// The card's center on screen (for a slide when it changes corner).
+    var cardCenter: NSPoint? {
         guard let layout, let window else { return nil }
-        return window.frame.minX + layout.contentOrigin.x + layout.controls.card.boundingBoxOfPath.midX
+        let b = layout.controls.card.boundingBoxOfPath
+        return NSPoint(x: window.frame.minX + layout.contentOrigin.x + b.midX, y: window.frame.minY + layout.contentOrigin.y + b.midY)
     }
 
     /// The window moved under a drag (the card changed side, so the window changed shape): the drag
@@ -268,7 +269,9 @@ final class PiPView: NSView {
         let pillH = (size * 1.8).rounded(.up)
         let top = Layout.noteTop(height: h, circle: isCircle)
         // the video layer's own coordinates: y up from its bottom
-        note.frame = CGRect(x: ((w - pillW) / 2).rounded(), y: (h - top - pillH).rounded(), width: pillW, height: pillH)
+        // at the top, or at the bottom when the button card is in a top corner of the picture
+        let noteLow = L.controls.top && !L.controls.beside
+        note.frame = CGRect(x: ((w - pillW) / 2).rounded(), y: (noteLow ? top : h - top - pillH).rounded(), width: pillW, height: pillH)
         note.cornerRadius = pillH / 2
         noteText.string = text
         noteText.frame = CGRect(x: size * 0.8, y: (pillH - text.size().height) / 2 - 0.5, width: pillW - size * 1.6, height: text.size().height + 1)
@@ -387,6 +390,7 @@ final class PiPView: NSView {
     var cardShowing: Bool { controlsLayer.opacity == 1 && (layout?.controls.beside == true || cardLayer.opacity == 1) }
     var buttonsShowing: Bool { controlsLayer.opacity == 1 }
     var noteShowing: Bool { note.opacity == 1 }
+    var noteFrame: CGRect { note.frame }
     /// Beside the picture: the card above the shadows and below the picture. Inside: above the picture.
     var cardLayeredRight: Bool {
         guard let layout else { return false }
