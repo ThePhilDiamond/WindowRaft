@@ -175,6 +175,15 @@ enum Selftest {
                                 }
                                 if !l.pointerArea(contains: c) { cardFail("a button outside the pointer area at \(at)") }
                             }
+                            // the card and its buttons are on the side its placement names (or centered, in a picture
+                            // barely wider than the card)
+                            let cardBox = k.card.boundingBoxOfPath
+                            let onLeftSide = cardBox.midX < w / 2 && cs.allSatisfy { $0.x < w / 2 }
+                            let onRightSide = cardBox.midX > w / 2 && cs.allSatisfy { $0.x > w / 2 }
+                            let centered = abs(cardBox.midX - w / 2) < 1 && cs.allSatisfy { abs($0.x - w / 2) < 1 }   // a picture as narrow as the card
+                            if !centered && ((k.placement == .insideLeft || k.placement == .left) ? !onLeftSide : !onRightSide) {
+                                cardFail("card or buttons on the wrong side at \(at)")
+                            }
                             if !k.beside {
                                 // the card itself stays inside the picture, clear of its edge
                                 let fits = isCircle
@@ -213,6 +222,12 @@ enum Selftest {
               && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 30, spaceLeft: 10).placement == .right
               && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 0, spaceLeft: 100).placement == .left,
               "the card goes beside the picture on the right, on the left when only the left has room, and else on the side with more room")
+        check(air(30).controls.placement == .insideRight && air(30, .rounded, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
+              && air(30, .rounded, 16.0 / 9.0, .topLeft).controls.placement == .insideLeft && air(30, .circle, 16.0 / 9.0, .topRight).controls.placement == .insideRight
+              && air(30, .circle, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
+              && air(40, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 500, y: 400)).controls.placement == .insideLeft
+              && air(40, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1000, y: 400)).controls.placement == .insideRight,
+              "inside the picture, the card sits on the side nearer the screen's edge")
 
         // Size steps that change nothing are skipped, and the buttons say so.
         let wideH: (Int) -> CGFloat = { Layout.make(screenFrame: NSRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 949),

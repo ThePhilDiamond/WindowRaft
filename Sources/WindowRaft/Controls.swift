@@ -2,7 +2,8 @@ import AppKit
 
 /// The button card on the picture: three 24-point buttons, Snap to Corners at the bottom with
 /// smaller and larger above it, on a dark card that is always the same size. Large pictures hold it
-/// inside their bottom-right corner (a curved band inside the edge of a circle), with the buttons
+/// inside their bottom corner on the side nearer the screen's edge (a curved band inside the edge of
+/// a circle), with the buttons
 /// faint and the card's background showing only while the pointer is near. Below 2.5 times the
 /// card's height it slides out beside the picture instead (a curved band around a circle), on the
 /// side with room on screen, while the pointer is on the picture or the card's place.
@@ -23,7 +24,8 @@ struct Controls {
     /// How far the card and its reach extend beyond the picture's side when beside it.
     static let besideExtent = besideGap + cardWidth + reach
 
-    enum Placement: Equatable { case inside, right, left }
+    /// Inside the picture's bottom-right or bottom-left corner, or beside it on the right or left.
+    enum Placement: Equatable { case insideRight, insideLeft, right, left }
     let placement: Placement
     /// Each button's center.
     let centers: [PictureControl: CGPoint]
@@ -34,15 +36,19 @@ struct Controls {
     /// Beside the picture, where the card slides out from (an offset toward the picture).
     let tucked: CGVector
 
-    var beside: Bool { placement != .inside }
+    var beside: Bool { placement == .right || placement == .left }
 
     /// - Parameters:
-    ///   - spaceRight, spaceLeft: the screen's room beside the picture on each side. The card goes on
-    ///     the right if it fits there, else on the left if it fits there, else on the side with more room.
+    ///   - spaceRight, spaceLeft: the screen's room beside the picture on each side. Inside, the card
+    ///     goes on the side nearer the screen's edge (the one with less room; the right on a tie).
+    ///     Beside, it goes on the right if it fits there, else on the left if it fits there, else on
+    ///     the side with more room.
     static func make(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool,
                      spaceRight: CGFloat = .infinity, spaceLeft: CGFloat = .infinity) -> Controls {
         let r = max(0, min(radius, w / 2, h / 2))
-        if h >= besideBelow, let inside = insideCard(width: w, height: h, radius: r, circle: circle) { return inside }
+        if h >= besideBelow, let inside = insideCard(width: w, height: h, radius: r, circle: circle) {
+            return spaceLeft < spaceRight ? inside.mirrored(width: w, as: .insideLeft) : inside
+        }
         let onLeft = spaceRight >= besideExtent ? false : (spaceLeft >= besideExtent ? true : spaceLeft > spaceRight)
         return besideCard(width: w, height: h, radius: r, circle: circle, onLeft: onLeft)
     }
@@ -74,7 +80,7 @@ struct Controls {
             let s = step(rho), mid = -CGFloat.pi / 4
             let angles = [mid - s, mid, mid + s]
             let centers = angles.map { CGPoint(x: c.x + rho * cos($0), y: c.y + rho * sin($0)) }
-            return Controls(placement: .inside, centers: zip(PictureControl.allCases, centers).reduce(into: [:]) { $0[$1.0] = $1.1 },
+            return Controls(placement: .insideRight, centers: zip(PictureControl.allCases, centers).reduce(into: [:]) { $0[$1.0] = $1.1 },
                             card: band(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth),
                             reachArea: band(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth + 2 * reach),
                             tucked: .zero)
@@ -88,7 +94,15 @@ struct Controls {
         // (at 240 points and up the card is well below the sharing note; the selftest checks it)
         guard card.minX >= edge else { return nil }
         let centers = (0..<3).map { CGPoint(x: card.midX, y: card.minY + cardPad + buttonSide / 2 + CGFloat($0) * (buttonSide + gap)) }
-        return make(.inside, centers: centers, cardRect: card, cornerRadius: r, tucked: .zero)
+        return make(.insideRight, centers: centers, cardRect: card, cornerRadius: r, tucked: .zero)
+    }
+
+    /// The same card reflected across the picture's middle (left for right).
+    private func mirrored(width w: CGFloat, as p: Placement) -> Controls {
+        var m = CGAffineTransform(translationX: w, y: 0).scaledBy(x: -1, y: 1)
+        return Controls(placement: p, centers: centers.mapValues { CGPoint(x: w - $0.x, y: $0.y) },
+                        card: card.copy(using: &m) ?? card, reachArea: reachArea.copy(using: &m) ?? reachArea,
+                        tucked: CGVector(dx: -tucked.dx, dy: tucked.dy))
     }
 
     private static func besideCard(width w: CGFloat, height h: CGFloat, radius r: CGFloat, circle: Bool, onLeft: Bool) -> Controls {
