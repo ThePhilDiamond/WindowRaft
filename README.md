@@ -35,14 +35,23 @@ Click the menu bar icon, or right-click the floating picture:
 
 - **Pick a Window / Pick Another Window**: opens macOS's window picker; a new choice replaces the current window.
 - **Stop Floating**: closes the floating picture; greyed out until you pick a window.
-- **Snap to Corners** (on by default): drag the picture to move it. While this is ticked, it settles into the nearest corner of the screen you drop it on, as macOS's own picture in picture does; untick it and the picture stays where you let go, kept wholly on screen. The small round button in the picture's bottom-right corner switches it too: a see-through circle with a light ring, slightly faded until the pointer is over it, it shows a pin while the picture snaps to corners and a crossed-out pin while it stays where dropped. A picture too small or too narrow to hold it inside its shape, below the sharing note, has no button; use the menu there.
-- **Size (Height of Screen)**: the picture's height as a share of the screen's height, from 10% to 90% (30% by default).
+- **Snap to Corners** (on by default): drag the picture to move it. While this is ticked, it settles into the nearest corner of the screen you drop it on, as macOS's own picture in picture does; untick it and the picture stays where you let go, kept wholly on screen. The pin button on the picture switches it too (see [Buttons on the picture](#buttons-on-the-picture)).
+- **Size (Height of Screen)**: the picture's height as a share of the screen's height, from 10% to 90% (30% by default). The picture is never under 100 points high, room for its buttons (unless the window is so wide that the picture couldn't fit across the screen at that height).
 - **Shape**: Rounded (the default) and Rectangle (sharp corners) show the whole window, never stretched; Circle shows the middle of it.
 - **Zoom (Center of Window)**: 100% shows the whole window; 125% to 400% show its center larger, cutting away the edges, such as a call app's buttons. Scroll or pinch on the picture to zoom in 10% steps or smoothly.
-- **Hide from Screen Sharing** (on by default): keeps the picture out of screen sharing. A small note on the picture says whether people watching your share can see it; it shows for a few seconds when the picture appears, and whenever the pointer is over it.
+- **Hide from Screen Sharing** (on by default): keeps the picture out of screen sharing. A small note on the picture says whether people watching your share can see it; it shows for a few seconds when the picture appears, and whenever the pointer is over it or its button card.
 - **Show Sharing Note on Picture** (on by default): turn the note off if you find it distracting.
 
 Window Raft remembers your choices. It stops by itself when the window closes, or when you stop it from macOS's screen-sharing icon in the menu bar.
+
+## Buttons on the picture
+
+Three round buttons on a small dark card change the picture without opening the menu. From the bottom:
+
+- **Pin**: switches Snap to Corners. It shows a pin while the picture snaps to corners, and a crossed-out pin while it stays where dropped.
+- **Minus** and **plus**: make the picture one Size step smaller or larger. The picture moves so the button you clicked stays under the pointer, ready for another click, unless the edge of the screen stops it (for example, a picture in a left or top corner grows toward the middle of the screen, away from the pointer). With Snap to Corners on, it settles into the nearest corner once the pointer leaves the picture and its card. A button that can't change the size (at the smallest or largest the picture can be) is dimmed.
+
+The buttons and card are always the same size. On a large picture they sit inside its bottom-right corner (along the edge of a circle), faint, and the card's background shows behind them while the pointer is on the picture. On a picture under 240 points high (two and a half times the card's height), the card slides out beside it while the pointer is on the picture or on the card's place: on the right, or on the left when the screen has no room on the right; around a circle it curves to follow it. Each button has a light ring and a dark edge so it shows on any picture; the one under the pointer darkens. The sharing note shows while the pointer is on the picture or the card.
 
 ## How it looks
 

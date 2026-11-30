@@ -56,21 +56,31 @@ final class PiPView: NSView {
         didSet { if !noteEnabled { noteHideTimer?.invalidate(); showNote(false) } }
     }
 
-    /// The Snap to Corners button: a see-through dark fill with a light ring and pin, and a dark halo
-    /// outside the ring, so one edge shows on any background; at 75% until the pointer is over it.
-    private let pin = CALayer()
-    private let pinIcon = CALayer()
-    static let pinIdleOpacity: Float = 0.75
-    static let pinFill: CGFloat = 0.35, pinFillUnderPointer: CGFloat = 0.55
-    private var pinPressed = false
-    private var moveObserver: NSObjectProtocol?
-    /// Whether the picture snaps to corners, shown by the button's icon: a pin, or a crossed-out pin.
+    /// The button card (see Controls): its background and three buttons, in one layer that sits
+    /// above the picture when the card is inside it, and behind it when the card slides out beside it.
+    private let controlsLayer = CALayer()
+    private let cardLayer = CAShapeLayer()
+    private let buttons: [PictureControl: PictureButton] = Dictionary(uniqueKeysWithValues: PictureControl.allCases.map { ($0, PictureButton()) })
+    static let cardFill: CGFloat = 0.5
+    private var pressedControl: PictureControl?
+    private var windowObservers: [NSObjectProtocol] = []
+    /// Whether the pointer is on the picture or the card's place: the card shows, and so does the
+    /// sharing note.
+    private(set) var pointerIn = false
+    /// Whether the picture snaps to corners, shown by the pin button's icon: a pin, or a crossed-out pin.
     var snapping = true {
-        didSet { if snapping != oldValue { drawPinIcon() } }
+        didSet { buttons[.pin]?.symbol = Self.pinSymbol(snapping: snapping) }
     }
-    var pinSymbolName: String { snapping ? "pin.fill" : "pin.slash" }
-    /// A click on the button.
+    static func pinSymbol(snapping: Bool) -> String { snapping ? "pin.fill" : "pin.slash" }
+    /// Whether a size step would change the picture; a button that can't is dimmed and does nothing.
+    var canGrow = true { didSet { buttons[.larger]?.enabled = canGrow } }
+    var canShrink = true { didSet { buttons[.smaller]?.enabled = canShrink } }
+    /// A click on the pin button.
     var onToggleSnap: (() -> Void)?
+    /// A click on larger (+1) or smaller (-1), with that button's center on screen.
+    var onSizeStep: ((Int, PictureControl, NSPoint) -> Void)?
+    /// The pointer has left the picture and the card's place.
+    var onPointerLeft: (() -> Void)?
 
     /// Called on release after a drag, with the picture's center in screen coordinates.
     var onDragEnded: ((NSPoint) -> Void)?
@@ -95,6 +105,7 @@ final class PiPView: NSView {
         root.backgroundColor = NSColor.clear.cgColor
         for s in [ambient, contact] {
             s.shadowColor = NSColor.black.cgColor
+            s.zPosition = -2              // below the card when it sits behind the picture
             root.addSublayer(s)
         }
         video.backgroundColor = NSColor.black.cgColor
@@ -111,20 +122,13 @@ final class PiPView: NSView {
         noteText.truncationMode = .end
         note.addSublayer(noteText)
         video.addSublayer(note)      // inside the picture, so its shape clips it
-        pin.backgroundColor = NSColor.black.withAlphaComponent(Self.pinFill).cgColor
-        pin.opacity = Self.pinIdleOpacity
-        pin.borderWidth = 1
-        pin.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
-        pin.shadowColor = NSColor.black.cgColor
-        pin.shadowOpacity = 0.6
-        pin.shadowRadius = 1.5
-        pin.shadowOffset = .zero
-        pinIcon.shadowColor = NSColor.black.cgColor
-        pinIcon.shadowOpacity = 0.7
-        pinIcon.shadowRadius = 1
-        pinIcon.shadowOffset = .zero
-        pin.addSublayer(pinIcon)
-        video.addSublayer(pin)
+        buttons[.pin]?.symbol = Self.pinSymbol(snapping: snapping)
+        buttons[.smaller]?.symbol = "minus"
+        buttons[.larger]?.symbol = "plus"
+        cardLayer.fillColor = NSColor.black.withAlphaComponent(Self.cardFill).cgColor
+        controlsLayer.addSublayer(cardLayer)
+        for c in PictureControl.allCases { if let b = buttons[c] { controlsLayer.addSublayer(b.layer) } }
+        root.addSublayer(controlsLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -133,7 +137,7 @@ final class PiPView: NSView {
         layout = L
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let r = CGRect(x: L.pad, y: L.pad, width: L.content.width, height: L.content.height)
+        let r = CGRect(origin: L.contentOrigin, size: L.content.size)
         let local = CGRect(origin: .zero, size: r.size)
         let radius = min(L.radius, r.width / 2, r.height / 2)
         let path = CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -167,13 +171,18 @@ final class PiPView: NSView {
         for l in [layer!, ambient, contact, video, outline] { l.contentsScale = scale }
         noteScale = scale
         layoutNote()
-        let button = Layout.pinButton(width: r.width, height: r.height, radius: radius)
-        pin.isHidden = button == nil
-        pin.frame = button ?? .zero
-        pin.cornerRadius = pin.frame.height / 2
-        pin.shadowPath = CGPath(ellipseIn: pin.bounds, transform: nil)
-        pin.contentsScale = scale
-        drawPinIcon()
+        // the card: fixed size, placed from the picture's corner
+        controlsLayer.frame = CGRect(origin: .zero, size: L.window.size)
+        controlsLayer.zPosition = L.controls.beside ? -1 : 1
+        var move = CGAffineTransform(translationX: r.minX, y: r.minY)
+        cardLayer.path = L.controls.card.copy(using: &move)
+        let side = Controls.buttonSide
+        for c in PictureControl.allCases {
+            let frame = L.controls.centers[c].map { CGRect(x: r.minX + $0.x - side / 2, y: r.minY + $0.y - side / 2, width: side, height: side) }
+            buttons[c]?.place(frame, scale: scale)
+        }
+        for l in [controlsLayer, cardLayer] { l.contentsScale = scale }
+        showControls(animated: false)
         CATransaction.commit()
         updateTrackingAreas()
     }
@@ -242,105 +251,125 @@ final class PiPView: NSView {
         CATransaction.commit()
     }
 
-    // MARK: The Snap to Corners button
+    // MARK: The button card
 
-    private func drawPinIcon() {
+    /// A button's frame in this view's coordinates; nil when it isn't shown.
+    func controlFrame(_ c: PictureControl) -> CGRect? { buttons[c]?.frame }
+
+    /// The button under a point in this view's coordinates: within its circle and a point around
+    /// it, the same area that brightens it. Nothing while the card is tucked away.
+    func control(at p: NSPoint) -> PictureControl? {
+        guard let layout, !layout.controls.beside || pointerIn else { return nil }
+        return PictureControl.allCases.first { c in
+            controlFrame(c).map { hypot(p.x - $0.midX, p.y - $0.midY) <= $0.width / 2 + 1 } ?? false
+        }
+    }
+
+    /// A press and release on the same button, without dragging between, is a click on it.
+    /// A drag that starts on a button moves the picture, as anywhere else.
+    static func clicked(pressed: PictureControl?, moved: Bool, released: PictureControl?) -> PictureControl? {
+        guard let pressed, !moved, released == pressed else { return nil }
+        return pressed
+    }
+
+    private func act(_ c: PictureControl) {
+        guard buttons[c]?.enabled == true else { return }
+        switch c {
+        case .pin: onToggleSnap?()
+        case .smaller, .larger:
+            guard let f = controlFrame(c) else { return }
+            let origin = window?.frame.origin ?? .zero
+            let center = NSPoint(x: origin.x + f.midX, y: origin.y + f.midY)
+            onSizeStep?(c == .larger ? 1 : -1, c, center)
+        }
+    }
+
+    /// Inside the picture: the buttons always show (faint at rest) and the card's background only
+    /// while the pointer is in. Beside it: the card and buttons slide out from behind the picture
+    /// while the pointer is in, and back while it isn't.
+    private func showControls(animated: Bool) {
+        guard let layout else { return }
         CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let b = pin.bounds
-        let config = NSImage.SymbolConfiguration(pointSize: (b.height * 0.48).rounded(), weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-        if b.height > 0, let image = NSImage(systemSymbolName: pinSymbolName, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
-            let s = image.size
-            pinIcon.frame = CGRect(x: ((b.width - s.width) / 2).rounded(), y: ((b.height - s.height) / 2).rounded(), width: s.width, height: s.height)
-            pinIcon.contents = image.layerContents(forContentsScale: noteScale)
-            pinIcon.contentsScale = noteScale
+        if animated { CATransaction.setAnimationDuration(0.18) } else { CATransaction.setDisableActions(true) }
+        if layout.controls.beside {
+            cardLayer.opacity = 1
+            controlsLayer.opacity = pointerIn ? 1 : 0
+            let t = layout.controls.tucked
+            controlsLayer.setAffineTransform(pointerIn ? .identity : CGAffineTransform(translationX: t.dx, y: t.dy))
+        } else {
+            controlsLayer.opacity = 1
+            controlsLayer.setAffineTransform(.identity)
+            cardLayer.opacity = pointerIn ? 1 : 0
         }
         CATransaction.commit()
     }
 
-    /// The button in this view's coordinates; nil when the picture has none.
-    var pinFrameInView: CGRect? {
-        guard let L = layout, !pin.isHidden, pin.frame.width > 0 else { return nil }
-        return pin.frame.offsetBy(dx: L.pad, dy: L.pad)
-    }
-    /// Whether the button's icon has been drawn.
-    var pinIconDrawn: Bool { pinIcon.contents != nil }
-    /// The button's opacity (faint, or 1 under the pointer).
-    var pinOpacity: Float { pin.opacity }
-    /// Whether the button has both edges: a light ring (seen on dark pictures) and a dark halo and
-    /// pin shadow (seen on light ones).
-    var pinHasEdges: Bool {
-        pin.borderWidth > 0 && (pin.borderColor?.components?.first ?? 0) > 0.9 && pin.shadowOpacity > 0
-            && pin.shadowPath != nil && pinIcon.shadowOpacity > 0
-    }
-    /// Whether the pointer is over the picture (the sharing note shows while it is).
-    var pointerOnPicture: Bool { hovering }
-
-    /// Clicks count over the button's square, the same area that brightens it.
-    func pinHit(_ p: NSPoint) -> Bool {
-        pinFrameInView?.contains(p) ?? false
+    /// Where the pointer is (in this view's coordinates; nil: not known). The card, the sharing
+    /// note and the buttons' brightness all follow from this one fact, so they can't disagree, and
+    /// nothing goes stale when the picture resizes or moves under a still pointer.
+    func pointerMoved(to p: NSPoint?) {
+        guard let layout else { return }
+        let o = layout.contentOrigin
+        let inArea = p.map { layout.pointerArea(contains: CGPoint(x: $0.x - o.x, y: $0.y - o.y)) } ?? false
+        if inArea != pointerIn {
+            pointerIn = inArea
+            hovering = inArea
+            if inArea { if noteEnabled { showNote(true) } } else if noteHideTimer?.isValid != true { showNote(false) }
+            showControls(animated: true)
+            if !inArea { onPointerLeft?() }
+        }
+        let over = inArea ? p.flatMap { control(at: $0) } : nil
+        for c in PictureControl.allCases { buttons[c]?.setBright(c == over) }
     }
 
-    /// A press and release on the button, without dragging between, switches Snap to Corners.
-    /// A drag that starts on it moves the picture, as anywhere else.
-    static func clickToggles(pressedOnPin: Bool, moved: Bool, releasedOnPin: Bool) -> Bool {
-        pressedOnPin && !moved && releasedOnPin
-    }
-
-    /// After the picture moves (snapping into a corner after a click), the button is bright only
-    /// if the pointer is still over it: macOS may not report leaving it when the window, not the
-    /// pointer, moves.
-    private func refreshPinHover() {
-        guard let window, let f = pinFrameInView else { return }
-        showPin(f.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
+    /// Reads the pointer's position now. Called on every pointer move (the app watches them), after
+    /// each layout, and when the window moves or resizes.
+    func refreshPointer() {
+        guard let window, window.isVisible else { return }
+        pointerMoved(to: convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
-        moveObserver = nil
+        for o in windowObservers { NotificationCenter.default.removeObserver(o) }
+        windowObservers = []
         if let window {
-            moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak self] _ in
-                self?.refreshPinHover()
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+                windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    self?.refreshPointer()
+                })
             }
         }
-    }
-
-    private func showPin(_ bright: Bool) {
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.15)
-        pin.opacity = bright ? 1 : Self.pinIdleOpacity
-        pin.backgroundColor = NSColor.black.withAlphaComponent(bright ? Self.pinFillUnderPointer : Self.pinFill).cgColor
-        CATransaction.commit()
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas { removeTrackingArea(t) }
-        guard let L = layout else { return }
-        let r = CGRect(x: L.pad, y: L.pad, width: L.content.width, height: L.content.height)
-        addTrackingArea(NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
-        if let p = pinFrameInView {
-            addTrackingArea(NSTrackingArea(rect: p, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: ["pin": true]))
-        }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                       owner: self))
+        // no pointer check here: during a layout the window still has its old frame (the app checks
+        // once the new frame is set)
     }
 
-    override func mouseEntered(with event: NSEvent) { pointerEntered(pin: event.trackingArea?.userInfo?["pin"] != nil) }
-    override func mouseExited(with event: NSEvent) { pointerExited(pin: event.trackingArea?.userInfo?["pin"] != nil) }
+    override func mouseEntered(with event: NSEvent) { refreshPointer() }
+    override func mouseExited(with event: NSEvent) { refreshPointer() }
+    override func mouseMoved(with event: NSEvent) { refreshPointer() }
 
-    /// The button's area lies inside the picture's: entering or leaving it leaves the note alone.
-    func pointerEntered(pin isPin: Bool) {
-        if isPin { showPin(true); return }
-        hovering = true
-        if noteEnabled { showNote(true) }
+    // For the selftest.
+    func button(_ c: PictureControl) -> PictureButton? { buttons[c] }
+    var pointerOnPicture: Bool { hovering }
+    var cardShowing: Bool { controlsLayer.opacity == 1 && (layout?.controls.beside == true || cardLayer.opacity == 1) }
+    var buttonsShowing: Bool { controlsLayer.opacity == 1 }
+    var noteShowing: Bool { note.opacity == 1 }
+    /// Beside the picture: the card above the shadows and below the picture. Inside: above the picture.
+    var cardLayeredRight: Bool {
+        guard let layout else { return false }
+        return layout.controls.beside
+            ? ambient.zPosition < controlsLayer.zPosition && contact.zPosition < controlsLayer.zPosition && controlsLayer.zPosition < video.zPosition
+            : controlsLayer.zPosition > video.zPosition && controlsLayer.zPosition > outline.zPosition
     }
-
-    func pointerExited(pin isPin: Bool) {
-        if isPin { showPin(false); return }
-        hovering = false
-        if noteHideTimer?.isValid != true { showNote(false) }
-    }
+    /// Beside the picture with the pointer away: the card moved toward the picture, behind it.
+    var cardTucked: Bool { controlsLayer.affineTransform() != .identity }
 
     /// Shows the center of the picture, 1/zoom of it each way (1: the whole window).
     func setZoom(_ zoom: CGFloat) {
@@ -368,7 +397,7 @@ final class PiPView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
-        pinPressed = pinHit(convert(event.locationInWindow, from: nil))
+        pressedControl = control(at: convert(event.locationInWindow, from: nil))
         dragStartMouse = NSEvent.mouseLocation
         dragStartOrigin = window?.frame.origin ?? .zero
         moved = false
@@ -384,18 +413,15 @@ final class PiPView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { dragStartMouse = nil; pinPressed = false }
-        // a click on the button (pressed and released on it, without dragging) switches snapping;
-        // a drag that starts on it moves the picture, as anywhere else
-        let releasedOnPin = pinHit(convert(event.locationInWindow, from: nil))
-        if Self.clickToggles(pressedOnPin: pinPressed, moved: moved, releasedOnPin: releasedOnPin) {
-            onToggleSnap?()
+        defer { dragStartMouse = nil; pressedControl = nil }
+        let released = control(at: convert(event.locationInWindow, from: nil))
+        if let c = Self.clicked(pressed: pressedControl, moved: moved, released: released) {
+            act(c)
             return
         }
-        if pinPressed && !moved { return }   // pressed on the button, released off it: nothing
         guard moved, let window, let L = layout else { return }
-        let center = NSPoint(x: window.frame.minX + L.pad + L.content.width / 2,
-                             y: window.frame.minY + L.pad + L.content.height / 2)
+        let center = NSPoint(x: window.frame.minX + L.contentOrigin.x + L.content.width / 2,
+                             y: window.frame.minY + L.contentOrigin.y + L.content.height / 2)
         onDragEnded?(center)
     }
 

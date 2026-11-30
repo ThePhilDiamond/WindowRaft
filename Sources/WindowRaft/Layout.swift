@@ -12,6 +12,35 @@ struct Layout {
     let pad: CGFloat
     /// Corner radius of the picture (half the side for a circle).
     let radius: CGFloat
+    /// The button card, in the picture's own coordinates.
+    let controls: Controls
+
+    /// Where the picture sits in the window, which also holds its shadows and, when the card is
+    /// beside the picture, the card and its reach.
+    var contentOrigin: CGPoint { CGPoint(x: content.minX - window.minX, y: content.minY - window.minY) }
+
+    /// Whether a point in the picture's own coordinates brings the card: on the picture, or on the
+    /// card's place and a little around it.
+    func pointerArea(contains p: CGPoint) -> Bool {
+        let r = min(radius, content.width / 2, content.height / 2)
+        let shape = CGPath(roundedRect: CGRect(origin: .zero, size: content.size), cornerWidth: r, cornerHeight: r, transform: nil)
+        return shape.contains(p) || controls.reachArea.contains(p)
+    }
+
+    /// For a size step on a button: the picture's center that puts that button's center at `anchor`
+    /// (on screen), so it stays under the pointer. `make` gives the layout for a center (clamped on
+    /// screen, which can move the button after all); two passes, as the card's side can change.
+    static func anchoredCenter(anchor: NSPoint, control: PictureControl, start: NSPoint, make: (NSPoint) -> Layout) -> NSPoint {
+        var center = start
+        for _ in 0..<2 {
+            let L = make(center)
+            guard let c = L.controls.centers[control] else { return center }
+            // from where the picture actually landed (the screen's edge may have stopped it)
+            center = NSPoint(x: L.content.midX + anchor.x - (L.content.minX + c.x),
+                             y: L.content.midY + anchor.y - (L.content.minY + c.y))
+        }
+        return center
+    }
 
     // The floating effect: a wide, soft shadow that lifts the picture off the
     // screen and a tight one that defines its edge. Sized from the picture.
@@ -41,7 +70,7 @@ struct Layout {
         // The height is the chosen share of the screen height. Rounded and
         // rectangle show the whole window, so the width follows its aspect
         // ratio; the circle is as wide as it is tall.
-        var h = (screenHeight * CGFloat(sizePercent) / 100).rounded()
+        var h = max(Controls.minPictureHeight, (screenHeight * CGFloat(sizePercent) / 100).rounded())
         var w = shape == .circle ? h : (h * aspect).rounded()
         let maxW = area.width - 2 * margin, maxH = area.height - 2 * margin
         if w > maxW { h = (h * maxW / w).rounded(); w = maxW }
@@ -59,7 +88,14 @@ struct Layout {
         let radius: CGFloat = shape == .circle ? h / 2 : shape == .rounded ? (h * 0.12).rounded() : 0
         // Room for the ambient shadow: about three blur radii plus its drop.
         let pad = (3 * max(4, h * 0.10) + h * 0.04).rounded(.up)
-        return Layout(content: content, window: content.insetBy(dx: -pad, dy: -pad), pad: pad, radius: radius)
+        let controls = Controls.make(width: w, height: h, radius: radius, circle: shape == .circle,
+                                     spaceRight: area.maxX - content.maxX, spaceLeft: content.minX - area.minX)
+        // the window: the picture and its shadow room, and the card's reach when it is beside the picture
+        var window = content.insetBy(dx: -pad, dy: -pad)
+        if controls.beside {
+            window = window.union(controls.reachArea.boundingBoxOfPath.offsetBy(dx: content.minX, dy: content.minY).insetBy(dx: -2, dy: -2)).integral
+        }
+        return Layout(content: content, window: window, pad: pad, radius: radius, controls: controls)
     }
 
     /// The capture size in pixels: the picture's own pixel size. For a circle
@@ -78,34 +114,6 @@ struct Layout {
     static func noteTop(height h: CGFloat, circle: Bool) -> CGFloat { circle ? h * 0.16 : max(6, h * 0.05) }
     /// The note's tallest pill (11-point type).
     static let noteMaxHeight: CGFloat = (11 * 1.8).rounded(.up)
-
-    /// The Snap to Corners button on the picture: a circle near its bottom-right corner, in the
-    /// picture's own coordinates (y up from its bottom), moved in from a rounded corner so it stays
-    /// inside the shape (a circle included), and below the sharing note at the top. Nil when the
-    /// picture is too small or too narrow for that: then there is no button, and the menu's
-    /// Snap to Corners item is the way to switch it.
-    static func pinButton(width w: CGFloat, height h: CGFloat, radius: CGFloat) -> CGRect? {
-        let side = min(28, max(20, (h * 0.1).rounded()))
-        let margin = max(6, (h * 0.04).rounded())
-        let r = max(0, min(radius, w / 2, h / 2))
-        let inset = (margin + r * (1 - 1 / 2.squareRoot())).rounded()   // clear of a rounded corner
-        let b = CGRect(x: w - inset - side, y: inset, width: side, height: side)
-        let circle = abs(w - h) < 1 && r >= h / 2 - 0.5
-        guard diskFits(b, width: w, height: h, radius: r, gap: 4),
-              b.maxY <= h - noteTop(height: h, circle: circle) - noteMaxHeight - 2 else { return nil }
-        return b
-    }
-
-    /// Whether the circle in `b` lies inside a w by h rectangle with corners of `radius`, at least
-    /// `gap` points in from its edge.
-    static func diskFits(_ b: CGRect, width w: CGFloat, height h: CGFloat, radius: CGFloat, gap: CGFloat) -> Bool {
-        let rho = b.width / 2 + gap, c = NSPoint(x: b.midX, y: b.midY)
-        guard c.x >= rho, c.x <= w - rho, c.y >= rho, c.y <= h - rho else { return false }
-        let R = max(0, min(radius, w / 2, h / 2))
-        guard R > rho else { return true }
-        let q = NSPoint(x: min(max(c.x, R), w - R), y: min(max(c.y, R), h - R))
-        return hypot(c.x - q.x, c.y - q.y) <= R - rho
-    }
 
     /// The part of the captured picture shown at a zoom: its center, 1/zoom of it each way,
     /// in the unit square a layer's contentsRect uses.

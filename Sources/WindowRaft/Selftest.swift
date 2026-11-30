@@ -59,7 +59,8 @@ enum Selftest {
         let small = layout(16.0 / 9.0, 10)
         check(small.ambientBlur >= 4 && small.contactBlur >= 1.5, "small panels keep the minimum blurs (4 and 1.5)")
         check(d.pad >= 3 * d.ambientBlur + d.ambientDrop, "the window leaves room for the whole shadow")
-        check(d.window == d.content.insetBy(dx: -d.pad, dy: -d.pad), "the window is the picture plus its shadow room")
+        check(d.window == d.content.insetBy(dx: -d.pad, dy: -d.pad) && !d.controls.beside,
+              "at the default size the window is the picture plus its shadow room, with the button card inside the picture")
 
         // Capture size: the picture's own pixels; for a circle, the whole window covering it.
         let px = d.capturePixels(scale: 2, aspect: 16.0 / 9.0, shape: .rounded)
@@ -123,84 +124,236 @@ enum Selftest {
                   "Stop Floating is \(floating ? "enabled" : "greyed out") \(floating ? "while" : "unless") a picture is floating, got enabled \(stop.isEnabled)")
         }
 
-        // The Snap to Corners button, on screens 600, 956 and 1440 points high, at every shape, size, and
-        // aspects from a narrow sidebar (1:5) to a wide strip (5:1): either no button (the picture too
-        // small for one), or a 20 to 28 point circle at least 4 points inside the picture's shape, in its
-        // bottom half, reaching past its middle, and clear of the sharing note's tallest pill at the top.
-        // On the 956-point screen, every window from 9:16 to 16:9 gets one at every size and shape.
-        var pinOK = true, pinWhy = "", pinMissing = ""
+        // The button card (Controls), on screens 600, 956 and 1440 points high, every shape and size,
+        // window aspects from a narrow sidebar (1:5) to a wide strip (5:1), in each corner:
+        // - no picture is under 100 points high (the button column plus margins);
+        // - the card is beside the picture below 240 points (2.5 times its 96), and inside above it
+        //   wherever it fits;
+        // - inside: every button at least 4 points inside the picture's shape and below the sharing note;
+        //   beside: no button over the picture;
+        // - buttons never overlap, the pin lowest and larger highest; on a circle they follow an arc;
+        // - the window holds the picture's shadow room and the card's reach;
+        // - the pointer area takes in the picture, every button, and the gap between picture and card.
+        var cardOK = true, cardWhy = ""
+        func cardFail(_ why: String) { if cardOK { cardOK = false; cardWhy = why } }
         for screenH in [600, 956, 1440] as [CGFloat] {
             let sf = NSRect(x: 0, y: 0, width: (screenH * 1.54).rounded(), height: screenH)
             let vf = NSRect(x: 0, y: 0, width: sf.width, height: screenH - 33)
             for shape in Shape.allCases {
-                for aspect in [0.2, 0.25, 0.3, 0.4, 9.0 / 16.0, 0.75, 1, 4.0 / 3.0, 16.0 / 9.0, 2.5, 5] as [CGFloat] {
+                for aspect in [0.2, 0.3, 9.0 / 16.0, 1, 16.0 / 9.0, 2.5, 5] as [CGFloat] {
                     for size in Settings.sizeChoices {
-                        let l = Layout.make(screenFrame: sf, visibleFrame: vf, aspect: aspect, sizePercent: size, shape: shape, corner: .bottomRight)
-                        let w = l.content.width, h = l.content.height
-                        guard let b = Layout.pinButton(width: w, height: h, radius: l.radius) else {
-                            if screenH == 956 && aspect >= 9.0 / 16.0 - 0.001 && aspect <= 16.0 / 9.0 + 0.001 { pinMissing = "\(shape) \(aspect) \(size)%" }
-                            continue
-                        }
-                        let rho = b.width / 2 + 4, c = NSPoint(x: b.midX, y: b.midY)
-                        let R = min(l.radius, w / 2, h / 2)
-                        let q = NSPoint(x: min(max(c.x, R), w - R), y: min(max(c.y, R), h - R))
-                        let inside = c.x >= rho && c.x <= w - rho && c.y >= rho && c.y <= h - rho
-                            && (R <= rho || hypot(c.x - q.x, c.y - q.y) <= R - rho)
-                        let isCircle = abs(w - h) < 1 && R >= h / 2 - 0.5
-                        let noteBottom = h - (isCircle ? h * 0.16 : max(6, h * 0.05)) - 20
-                        if !(inside && b.width == b.height && (20...28).contains(b.width) && b.maxX > w / 2 && c.y < h / 2 && b.maxY < noteBottom) {
-                            pinOK = false; pinWhy = "\(screenH)-point screen, \(shape) \(aspect) \(size)%: button \(b) in \(w) x \(h), radius \(R)"
+                        for corner in Corner.allCases {
+                            let l = Layout.make(screenFrame: sf, visibleFrame: vf, aspect: aspect, sizePercent: size, shape: shape, corner: corner)
+                            let w = l.content.width, h = l.content.height, k = l.controls
+                            let R = min(l.radius, w / 2, h / 2)
+                            let isCircle = shape == .circle
+                            let at = "\(Int(screenH))-point screen, \(shape) \(aspect) \(size)% \(corner): \(w) x \(h), card \(k.placement)"
+                            let side = Controls.buttonSide
+                            if h < 100 { cardFail("under 100 points high at \(at)") }
+                            if h < 240 && !k.beside { cardFail("card inside below 240 points at \(at)") }
+                            let cs = PictureControl.allCases.compactMap { k.centers[$0] }
+                            if cs.count != 3 { cardFail("missing buttons at \(at)"); continue }
+                            for (a, b) in zip(cs, cs.dropFirst()) where hypot(b.x - a.x, b.y - a.y) < side + Controls.gap - 0.5 || b.y <= a.y {
+                                cardFail("buttons overlap or out of order at \(at)")
+                            }
+                            if isCircle {
+                                let ds = cs.map { hypot($0.x - w / 2, $0.y - h / 2) }
+                                if (ds.max() ?? 0) - (ds.min() ?? 0) > 0.5 { cardFail("circle buttons off the arc at \(at)") }
+                            }
+                            let noteBottom = h - (isCircle ? h * 0.16 : max(6, h * 0.05)) - 20
+                            for c in cs {
+                                if k.beside {
+                                    let over = isCircle ? hypot(c.x - w / 2, c.y - h / 2) < R + side / 2
+                                        : (c.x + side / 2 > 0 && c.x - side / 2 < w)
+                                    if over { cardFail("a button over the picture at \(at)") }
+                                } else {
+                                    let rho = side / 2 + 4
+                                    let q = NSPoint(x: min(max(c.x, R), w - R), y: min(max(c.y, R), h - R))
+                                    let inside = c.x >= rho && c.x <= w - rho && c.y >= rho && c.y <= h - rho
+                                        && (R <= rho || hypot(c.x - q.x, c.y - q.y) <= R - rho)
+                                    if !inside || c.y + side / 2 >= noteBottom { cardFail("a button outside the shape or under the note at \(at)") }
+                                }
+                                if !l.pointerArea(contains: c) { cardFail("a button outside the pointer area at \(at)") }
+                            }
+                            if !k.beside {
+                                // the card itself stays inside the picture, clear of its edge
+                                let fits = isCircle
+                                    ? cs.allSatisfy { hypot($0.x - w / 2, $0.y - h / 2) + Controls.cardWidth / 2 <= R - 4 }
+                                    : CGRect(x: 0, y: 0, width: w, height: h).insetBy(dx: 4, dy: 4).contains(k.card.boundingBoxOfPath)
+                                if !fits { cardFail("the card reaches the picture's edge at \(at)") }
+                            }
+                            let shadowRoom = l.content.insetBy(dx: -l.pad, dy: -l.pad)
+                            let reach = k.reachArea.boundingBoxOfPath.offsetBy(dx: l.content.minX, dy: l.content.minY)
+                            if !l.window.contains(shadowRoom) || !l.window.insetBy(dx: -0.5, dy: -0.5).contains(reach) { cardFail("window too small at \(at)") }
+                            if !l.pointerArea(contains: CGPoint(x: w / 2, y: h / 2)) { cardFail("picture outside the pointer area at \(at)") }
+                            if k.beside, !isCircle, let pin = k.centers[.pin] {
+                                let gapPoint = CGPoint(x: k.placement == .right ? w + Controls.besideGap / 2 : -Controls.besideGap / 2, y: pin.y)
+                                let far = CGPoint(x: k.placement == .right ? w + Controls.besideExtent + 20 : -Controls.besideExtent - 20, y: pin.y)
+                                if !l.pointerArea(contains: gapPoint) || l.pointerArea(contains: far) { cardFail("pointer area misses the gap or reaches too far at \(at)") }
+                            }
+                            if k.placement == .left && l.content.maxX + Controls.besideExtent <= vf.maxX { cardFail("card on the left with room on the right at \(at)") }
                         }
                     }
                 }
             }
         }
-        check(pinOK, "the Snap to Corners button sits inside the picture, below the note, 20 to 28 points across\(pinWhy.isEmpty ? "" : ", not at " + pinWhy)")
-        check(pinMissing.isEmpty, "every window from 9:16 to 16:9 has the button, missing at \(pinMissing)")
-        let view = PiPView()
-        let pl = layout()
-        view.frame = CGRect(origin: .zero, size: pl.window.size)
-        view.apply(pl, shape: .rounded, scale: 2)
-        check(view.pinIconDrawn, "the button's icon is drawn when the picture first appears")
-        check(view.pinHasEdges, "the button has a light ring and a dark halo, so it shows on dark and light pictures")
-        let pinArea = view.pinFrameInView ?? .zero
-        check(pinArea.width > 0 && view.trackingAreas.contains { $0.userInfo?["pin"] != nil && $0.rect == pinArea },
-              "the button has its own pointer area, the size of the button")
-        var toggles = 0
-        view.onToggleSnap = { toggles += 1 }
-        let onPin = NSPoint(x: pinArea.midX, y: pinArea.midY)
-        let middle = NSPoint(x: pl.pad + pl.content.width / 2, y: pl.pad + pl.content.height / 2)
-        func click(_ down: NSPoint, _ up: NSPoint) {
-            for (type, p) in [(NSEvent.EventType.leftMouseDown, down), (.leftMouseUp, up)] {
-                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: 0,
-                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                    if type == .leftMouseDown { view.mouseDown(with: e) } else { view.mouseUp(with: e) }
+        check(cardOK, "the button card is placed inside or beside every picture as designed\(cardWhy.isEmpty ? "" : ", not at " + cardWhy)")
+        let sf956 = NSRect(x: 0, y: 0, width: 1470, height: 956), vf956 = NSRect(x: 0, y: 0, width: 1470, height: 923)
+        func air(_ size: Int, _ shape: Shape = .rounded, _ aspect: CGFloat = 16.0 / 9.0, _ corner: Corner = .bottomRight, _ center: NSPoint? = nil) -> Layout {
+            Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: aspect, sizePercent: size, shape: shape, corner: corner, freeCenter: center)
+        }
+        check(air(20).controls.beside && air(25).controls.beside && !air(30).controls.beside && air(25, .circle).controls.beside && !air(30, .circle).controls.beside
+              && air(10).content.height == 100,
+              "on a 13-inch MacBook Air, the card is beside the picture up to 25% (239 points) and inside from 30% (287); 10% is the 100-point minimum")
+        check(air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 400)).controls.placement == .right
+              && air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1300, y: 400)).controls.placement == .left
+              && air(20, .circle, 16.0 / 9.0, .bottomRight, NSPoint(x: 1400, y: 400)).controls.placement == .left
+              && air(20, .rounded, 16.0 / 9.0, .bottomLeft).controls.placement == .right
+              && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 10, spaceLeft: 30).placement == .left
+              && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 30, spaceLeft: 10).placement == .right
+              && Controls.make(width: 300, height: 100, radius: 12, circle: false, spaceRight: 0, spaceLeft: 100).placement == .left,
+              "the card goes beside the picture on the right, on the left when only the left has room, and else on the side with more room")
+
+        // Size steps that change nothing are skipped, and the buttons say so.
+        let wideH: (Int) -> CGFloat = { Layout.make(screenFrame: NSRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 949),
+                                                    aspect: 3, sizePercent: $0, shape: .rounded, corner: .bottomRight).content.height }
+        let airH: (Int) -> CGFloat = { air($0).content.height }
+        check(Settings.effectiveStep(from: 50, step: 1, height: wideH) == nil && Settings.effectiveStep(from: 40, step: 1, height: wideH) == 45
+              && Settings.effectiveStep(from: 15, step: -1, height: airH) == 10 && Settings.effectiveStep(from: 10, step: -1, height: airH) == nil
+              && Settings.effectiveStep(from: 30, step: 1, height: airH) == 35,
+              "larger and smaller skip size choices that wouldn't change the picture, and stop where none would")
+        check(Settings.nextSize(from: 30, step: 1) == 35 && Settings.nextSize(from: 30, step: -1) == 25 && Settings.nextSize(from: 33, step: -1) == 30
+              && Settings.nextSize(from: 90, step: 1) == nil && Settings.nextSize(from: 10, step: -1) == nil,
+              "size steps follow the Size menu's choices")
+
+        // A size step keeps the clicked button under the pointer: from every size, each corner, rounded
+        // and circle, the button's center after the step is where it was (unless the screen's edge
+        // stops the picture, which it then touches).
+        var anchorOK = true, anchorWhy = ""
+        for shape in [Shape.rounded, .circle] {
+            for corner in Corner.allCases {
+                for size in Settings.sizeChoices {
+                    for (control, step) in [(PictureControl.larger, 1), (.smaller, -1)] {
+                        guard let next = Settings.nextSize(from: size, step: step) else { continue }
+                        let before = air(size, shape, 16.0 / 9.0, corner)
+                        guard let c0 = before.controls.centers[control] else { anchorOK = false; continue }
+                        let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
+                        let start = NSPoint(x: before.content.midX, y: before.content.midY)
+                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { air(next, shape, 16.0 / 9.0, corner, $0) }
+                        let after = air(next, shape, 16.0 / 9.0, corner, center)
+                        guard let c1 = after.controls.centers[control] else { anchorOK = false; continue }
+                        let p = NSPoint(x: after.content.minX + c1.x, y: after.content.minY + c1.y)
+                        let atEdge = after.content.minX <= vf956.minX + 0.5 || after.content.maxX >= vf956.maxX - 0.5
+                            || after.content.minY <= vf956.minY + 0.5 || after.content.maxY >= vf956.maxY - 0.5
+                        if hypot(p.x - anchor.x, p.y - anchor.y) > 1 && !atEdge {
+                            anchorOK = false; anchorWhy = "\(shape) \(corner) \(size)% \(control): moved from \(anchor) to \(p), picture \(after.content), card \(after.controls.placement)"
+                        }
+                    }
                 }
             }
         }
-        click(onPin, onPin)
-        check(toggles == 1, "a click on the button switches Snap to Corners, got \(toggles) switches")
-        click(middle, middle)
-        click(onPin, middle)
-        click(middle, onPin)
-        check(toggles == 1, "a click elsewhere on the picture, or one pressed or released off the button, switches nothing, got \(toggles - 1)")
-        check(PiPView.clickToggles(pressedOnPin: true, moved: false, releasedOnPin: true)
-              && !PiPView.clickToggles(pressedOnPin: true, moved: true, releasedOnPin: true),
-              "a drag that starts on the button moves the picture instead of switching")
-        view.pointerEntered(pin: false)
-        view.pointerEntered(pin: true)
-        let bright = view.pinOpacity
-        view.pointerExited(pin: true)
-        check(bright == 1 && view.pinOpacity == PiPView.pinIdleOpacity && PiPView.pinIdleOpacity < 1 && view.pointerOnPicture,
-              "the button is faint, solid under the pointer, and leaving it for the picture keeps the sharing note's hover")
-        view.pointerExited(pin: false)
+        check(anchorOK, "a size step keeps the clicked button under the pointer\(anchorWhy.isEmpty ? "" : ", not at " + anchorWhy)")
+        // where the first pass lands against the screen's edge and the card changes side, a second pass puts it right
+        do {
+            let before = air(15, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1350, y: 100))
+            let c0 = before.controls.centers[.smaller] ?? .zero
+            let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
+            let center = Layout.anchoredCenter(anchor: anchor, control: .smaller, start: NSPoint(x: before.content.midX, y: before.content.midY)) {
+                air(10, .rounded, 16.0 / 9.0, .bottomRight, $0)
+            }
+            let after = air(10, .rounded, 16.0 / 9.0, .bottomRight, center)
+            let c1 = after.controls.centers[.smaller] ?? .zero
+            check(hypot(after.content.minX + c1.x - anchor.x, after.content.minY + c1.y - anchor.y) <= 1,
+                  "a size step that moves the card to the other side still ends with the button under the pointer")
+        }
+
+        // The card in a view: the pointer brings it, its buttons click, and leaving reports once.
+        func makeView(_ l: Layout) -> PiPView {
+            let v = PiPView()
+            v.frame = CGRect(origin: .zero, size: l.window.size)
+            v.apply(l, shape: .rounded, scale: 2)
+            return v
+        }
+        func at(_ v: PiPView, _ c: PictureControl) -> NSPoint { let f = v.controlFrame(c) ?? .zero; return NSPoint(x: f.midX, y: f.midY) }
+        func click(_ v: PiPView, _ down: NSPoint, _ up: NSPoint) {
+            for (type, p) in [(NSEvent.EventType.leftMouseDown, down), (.leftMouseUp, up)] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    if type == .leftMouseDown { v.mouseDown(with: e) } else { v.mouseUp(with: e) }
+                }
+            }
+        }
+        let big = air(30)
+        let view = makeView(big)
+        let all = PictureControl.allCases
+        check(all.allSatisfy { view.button($0)?.iconDrawn == true && view.button($0)?.hasEdges == true },
+              "every button's icon is drawn when the picture first appears, with a solid light ring and dark halo")
+        check(view.trackingAreas.contains { $0.options.contains(.mouseMoved) && $0.options.contains(.inVisibleRect) },
+              "the view follows the pointer over all of its window")
+        let middle = NSPoint(x: big.contentOrigin.x + big.content.width / 2, y: big.contentOrigin.y + big.content.height / 2)
+        var leaves = 0
+        view.onPointerLeft = { leaves += 1 }
+        view.pointerMoved(to: nil)
+        let restInside = view.buttonsShowing && !view.cardShowing
+        view.pointerMoved(to: middle)
+        let inInside = view.cardShowing && view.pointerOnPicture && view.noteShowing
+        view.pointerMoved(to: at(view, .smaller))
+        let lit = view.button(.smaller).map { $0.bright && $0.fill == PictureButton.brightFill && $0.iconOpacity == 1 && $0.hasEdges } ?? false
+        let othersDark = !(view.button(.pin)?.bright ?? true) && !(view.button(.larger)?.bright ?? true)
+        view.pointerMoved(to: middle)
+        let back = view.button(.smaller).map { !$0.bright && $0.fill == PictureButton.restingFill && $0.iconOpacity == PictureButton.restingIcon } ?? false
+        view.pointerMoved(to: NSPoint(x: -500, y: -500))
+        check(restInside && inInside && lit && othersDark && back && leaves == 1 && !view.cardShowing && !view.pointerOnPicture && !view.noteShowing
+              && view.cardLayeredRight,
+              "inside a large picture the buttons rest faint, the card shows with the pointer on the picture, only the button under it brightens, and leaving reports once")
+
+        var toggles = 0, steps: [Int] = [], anchors: [NSPoint] = []
+        view.onToggleSnap = { toggles += 1 }
+        view.onSizeStep = { step, _, anchor in steps.append(step); anchors.append(anchor) }
+        view.pointerMoved(to: middle)
+        click(view, at(view, .pin), at(view, .pin))
+        click(view, at(view, .larger), at(view, .larger))
+        click(view, at(view, .smaller), at(view, .smaller))
+        check(toggles == 1 && steps == [1, -1] && anchors.last == at(view, .smaller),
+              "the pin button switches Snap to Corners, larger steps up and smaller down, each with its own center; got \(toggles) switches and steps \(steps)")
+        click(view, middle, middle)
+        click(view, at(view, .pin), middle)
+        click(view, middle, at(view, .pin))
+        click(view, at(view, .pin), at(view, .larger))
+        check(toggles == 1 && steps == [1, -1], "a click elsewhere, or pressed on one button and released off it, does nothing")
+        check(PiPView.clicked(pressed: .larger, moved: false, released: .larger) == .larger
+              && PiPView.clicked(pressed: .larger, moved: true, released: .larger) == nil,
+              "a drag that starts on a button moves the picture instead of clicking it")
+        view.pointerMoved(to: at(view, .larger))
+        let wasBright = view.button(.larger)?.bright == true
+        view.canGrow = false
+        let clearedOnDisable = view.button(.larger)?.bright == false
+        view.pointerMoved(to: at(view, .larger))
+        click(view, at(view, .larger), at(view, .larger))
+        let dimmed = view.button(.larger).map { $0.iconOpacity == PictureButton.dimIcon && !$0.bright } ?? false
+        view.canGrow = true
+        view.canShrink = false
+        let shrinkDim = view.button(.smaller).map { $0.iconOpacity == PictureButton.dimIcon } ?? false
+        view.canShrink = true
+        check(steps == [1, -1] && dimmed && shrinkDim && wasBright && clearedOnDisable, "a button that can't change the size is dimmed, doesn't brighten, and does nothing")
+
+        let smallLayout = air(20)
+        let side = makeView(smallLayout)
+        side.pointerMoved(to: nil)
+        let restBeside = !side.buttonsShowing && side.cardTucked && side.cardLayeredRight
+        let tuckedClick = side.control(at: at(side, .pin)) == nil
+        side.pointerMoved(to: at(side, .pin))     // the card's place, beside the picture
+        let outBeside = side.buttonsShowing && side.cardShowing && side.button(.pin)?.bright == true && side.pointerOnPicture && !side.cardTucked
+        side.pointerMoved(to: NSPoint(x: -500, y: -500))
+        check(smallLayout.controls.beside && restBeside && tuckedClick && outBeside && !side.buttonsShowing,
+              "beside a small picture the card is tucked away at rest, slides out with the pointer on its place, and its buttons work only while out")
+
         view.snapping = false
-        let crossed = view.pinSymbolName
+        let crossed = view.button(.pin)?.symbol
         view.snapping = true
-        check(view.pinSymbolName == "pin.fill" && crossed == "pin.slash"
-              && NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil) != nil
-              && NSImage(systemSymbolName: "pin.slash", accessibilityDescription: nil) != nil,
-              "the button shows a pin while snapping and a crossed-out pin while not, and both symbols exist")
+        check(view.button(.pin)?.symbol == "pin.fill" && crossed == "pin.slash" && view.button(.larger)?.symbol == "plus" && view.button(.smaller)?.symbol == "minus"
+              && ["pin.fill", "pin.slash", "plus", "minus"].allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil },
+              "the buttons show a pin (crossed out when not snapping), a plus and a minus, and those symbols exist")
 
         // Remembered options, in a scratch defaults domain.
         let suite = "io.github.thephildiamond.FloatPiP.selftest"
