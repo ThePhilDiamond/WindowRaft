@@ -56,10 +56,12 @@ final class PiPView: NSView {
         didSet { if !noteEnabled { noteHideTimer?.invalidate(); showNote(false) } }
     }
 
-    /// The Snap to Corners button: faint until the pointer is over it.
+    /// The Snap to Corners button: a see-through dark fill with a light ring and pin, and a dark halo
+    /// outside the ring, so one edge shows on any background; at 75% until the pointer is over it.
     private let pin = CALayer()
     private let pinIcon = CALayer()
-    static let pinIdleOpacity: Float = 0.45
+    static let pinIdleOpacity: Float = 0.75
+    static let pinFill: CGFloat = 0.35, pinFillUnderPointer: CGFloat = 0.55
     private var pinPressed = false
     private var moveObserver: NSObjectProtocol?
     /// Whether the picture snaps to corners, shown by the button's icon: a pin, or a crossed-out pin.
@@ -109,8 +111,18 @@ final class PiPView: NSView {
         noteText.truncationMode = .end
         note.addSublayer(noteText)
         video.addSublayer(note)      // inside the picture, so its shape clips it
-        pin.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        pin.backgroundColor = NSColor.black.withAlphaComponent(Self.pinFill).cgColor
         pin.opacity = Self.pinIdleOpacity
+        pin.borderWidth = 1
+        pin.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        pin.shadowColor = NSColor.black.cgColor
+        pin.shadowOpacity = 0.6
+        pin.shadowRadius = 1.5
+        pin.shadowOffset = .zero
+        pinIcon.shadowColor = NSColor.black.cgColor
+        pinIcon.shadowOpacity = 0.7
+        pinIcon.shadowRadius = 1
+        pinIcon.shadowOffset = .zero
         pin.addSublayer(pinIcon)
         video.addSublayer(pin)
     }
@@ -159,6 +171,7 @@ final class PiPView: NSView {
         pin.isHidden = button == nil
         pin.frame = button ?? .zero
         pin.cornerRadius = pin.frame.height / 2
+        pin.shadowPath = CGPath(ellipseIn: pin.bounds, transform: nil)
         pin.contentsScale = scale
         drawPinIcon()
         CATransaction.commit()
@@ -255,6 +268,12 @@ final class PiPView: NSView {
     var pinIconDrawn: Bool { pinIcon.contents != nil }
     /// The button's opacity (faint, or 1 under the pointer).
     var pinOpacity: Float { pin.opacity }
+    /// Whether the button has both edges: a light ring (seen on dark pictures) and a dark halo and
+    /// pin shadow (seen on light ones).
+    var pinHasEdges: Bool {
+        pin.borderWidth > 0 && (pin.borderColor?.components?.first ?? 0) > 0.9 && pin.shadowOpacity > 0
+            && pin.shadowPath != nil && pinIcon.shadowOpacity > 0
+    }
     /// Whether the pointer is over the picture (the sharing note shows while it is).
     var pointerOnPicture: Bool { hovering }
 
@@ -292,6 +311,7 @@ final class PiPView: NSView {
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.15)
         pin.opacity = bright ? 1 : Self.pinIdleOpacity
+        pin.backgroundColor = NSColor.black.withAlphaComponent(bright ? Self.pinFillUnderPointer : Self.pinFill).cgColor
         CATransaction.commit()
     }
 

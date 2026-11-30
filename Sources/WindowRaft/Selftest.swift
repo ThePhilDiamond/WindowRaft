@@ -162,6 +162,7 @@ enum Selftest {
         view.frame = CGRect(origin: .zero, size: pl.window.size)
         view.apply(pl, shape: .rounded, scale: 2)
         check(view.pinIconDrawn, "the button's icon is drawn when the picture first appears")
+        check(view.pinHasEdges, "the button has a light ring and a dark halo, so it shows on dark and light pictures")
         let pinArea = view.pinFrameInView ?? .zero
         check(pinArea.width > 0 && view.trackingAreas.contains { $0.userInfo?["pin"] != nil && $0.rect == pinArea },
               "the button has its own pointer area, the size of the button")
