@@ -4,6 +4,12 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+### Added
+
+- Buttons on the picture: a pin that switches Snap to Corners, and minus and plus that make the picture one size smaller or larger while keeping the clicked button under the pointer, so you can keep clicking. They sit on a small card in the picture's corner nearest the screen's corner: inside a large picture (with its background showing while the pointer is on the picture), and sliding out beside a small one; on a circle the card curves with it. The picture is now never under 100 points high.
+
 ## [0.5.0] - 2026-11-26
 
 ### Changed
@@ -70,7 +76,8 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 - Drag the picture to move it; it snaps to the nearest corner. FloatPiP remembers your choices.
 - The picture floats the way macOS and calling apps show floating video: two soft shadows and a faint hairline, with no border.
 
-[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.3.0...v0.4.0
