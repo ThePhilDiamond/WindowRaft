@@ -73,6 +73,40 @@ struct Layout {
         return aspect >= 1 ? CGSize(width: h * aspect, height: h) : CGSize(width: w, height: w / aspect)
     }
 
+    /// How far below the picture's top the sharing note's pill starts: lower in a circle,
+    /// where the circle is wide enough for it.
+    static func noteTop(height h: CGFloat, circle: Bool) -> CGFloat { circle ? h * 0.16 : max(6, h * 0.05) }
+    /// The note's tallest pill (11-point type).
+    static let noteMaxHeight: CGFloat = (11 * 1.8).rounded(.up)
+
+    /// The Snap to Corners button on the picture: a circle near its bottom-right corner, in the
+    /// picture's own coordinates (y up from its bottom), moved in from a rounded corner so it stays
+    /// inside the shape (a circle included), and below the sharing note at the top. Nil when the
+    /// picture is too small or too narrow for that: then there is no button, and the menu's
+    /// Snap to Corners item is the way to switch it.
+    static func pinButton(width w: CGFloat, height h: CGFloat, radius: CGFloat) -> CGRect? {
+        let side = min(28, max(20, (h * 0.1).rounded()))
+        let margin = max(6, (h * 0.04).rounded())
+        let r = max(0, min(radius, w / 2, h / 2))
+        let inset = (margin + r * (1 - 1 / 2.squareRoot())).rounded()   // clear of a rounded corner
+        let b = CGRect(x: w - inset - side, y: inset, width: side, height: side)
+        let circle = abs(w - h) < 1 && r >= h / 2 - 0.5
+        guard diskFits(b, width: w, height: h, radius: r, gap: 4),
+              b.maxY <= h - noteTop(height: h, circle: circle) - noteMaxHeight - 2 else { return nil }
+        return b
+    }
+
+    /// Whether the circle in `b` lies inside a w by h rectangle with corners of `radius`, at least
+    /// `gap` points in from its edge.
+    static func diskFits(_ b: CGRect, width w: CGFloat, height h: CGFloat, radius: CGFloat, gap: CGFloat) -> Bool {
+        let rho = b.width / 2 + gap, c = NSPoint(x: b.midX, y: b.midY)
+        guard c.x >= rho, c.x <= w - rho, c.y >= rho, c.y <= h - rho else { return false }
+        let R = max(0, min(radius, w / 2, h / 2))
+        guard R > rho else { return true }
+        let q = NSPoint(x: min(max(c.x, R), w - R), y: min(max(c.y, R), h - R))
+        return hypot(c.x - q.x, c.y - q.y) <= R - rho
+    }
+
     /// The part of the captured picture shown at a zoom: its center, 1/zoom of it each way,
     /// in the unit square a layer's contentsRect uses.
     static func zoomRect(_ zoom: CGFloat) -> CGRect {

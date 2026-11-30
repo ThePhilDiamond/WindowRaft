@@ -56,6 +56,20 @@ final class PiPView: NSView {
         didSet { if !noteEnabled { noteHideTimer?.invalidate(); showNote(false) } }
     }
 
+    /// The Snap to Corners button: faint until the pointer is over it.
+    private let pin = CALayer()
+    private let pinIcon = CALayer()
+    static let pinIdleOpacity: Float = 0.45
+    private var pinPressed = false
+    private var moveObserver: NSObjectProtocol?
+    /// Whether the picture snaps to corners, shown by the button's icon: a pin, or a crossed-out pin.
+    var snapping = true {
+        didSet { if snapping != oldValue { drawPinIcon() } }
+    }
+    var pinSymbolName: String { snapping ? "pin.fill" : "pin.slash" }
+    /// A click on the button.
+    var onToggleSnap: (() -> Void)?
+
     /// Called on release after a drag, with the picture's center in screen coordinates.
     var onDragEnded: ((NSPoint) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -95,6 +109,10 @@ final class PiPView: NSView {
         noteText.truncationMode = .end
         note.addSublayer(noteText)
         video.addSublayer(note)      // inside the picture, so its shape clips it
+        pin.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        pin.opacity = Self.pinIdleOpacity
+        pin.addSublayer(pinIcon)
+        video.addSublayer(pin)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -137,6 +155,12 @@ final class PiPView: NSView {
         for l in [layer!, ambient, contact, video, outline] { l.contentsScale = scale }
         noteScale = scale
         layoutNote()
+        let button = Layout.pinButton(width: r.width, height: r.height, radius: radius)
+        pin.isHidden = button == nil
+        pin.frame = button ?? .zero
+        pin.cornerRadius = pin.frame.height / 2
+        pin.contentsScale = scale
+        drawPinIcon()
         CATransaction.commit()
         updateTrackingAreas()
     }
@@ -194,7 +218,7 @@ final class PiPView: NSView {
         }
         let pillW = min(room, (text.size().width + size * 1.6).rounded(.up))
         let pillH = (size * 1.8).rounded(.up)
-        let top = isCircle ? h * 0.16 : max(6, h * 0.05)
+        let top = Layout.noteTop(height: h, circle: isCircle)
         // the video layer's own coordinates: y up from its bottom
         note.frame = CGRect(x: ((w - pillW) / 2).rounded(), y: (h - top - pillH).rounded(), width: pillW, height: pillH)
         note.cornerRadius = pillH / 2
@@ -205,20 +229,95 @@ final class PiPView: NSView {
         CATransaction.commit()
     }
 
+    // MARK: The Snap to Corners button
+
+    private func drawPinIcon() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let b = pin.bounds
+        let config = NSImage.SymbolConfiguration(pointSize: (b.height * 0.48).rounded(), weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        if b.height > 0, let image = NSImage(systemSymbolName: pinSymbolName, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+            let s = image.size
+            pinIcon.frame = CGRect(x: ((b.width - s.width) / 2).rounded(), y: ((b.height - s.height) / 2).rounded(), width: s.width, height: s.height)
+            pinIcon.contents = image.layerContents(forContentsScale: noteScale)
+            pinIcon.contentsScale = noteScale
+        }
+        CATransaction.commit()
+    }
+
+    /// The button in this view's coordinates; nil when the picture has none.
+    var pinFrameInView: CGRect? {
+        guard let L = layout, !pin.isHidden, pin.frame.width > 0 else { return nil }
+        return pin.frame.offsetBy(dx: L.pad, dy: L.pad)
+    }
+    /// Whether the button's icon has been drawn.
+    var pinIconDrawn: Bool { pinIcon.contents != nil }
+    /// The button's opacity (faint, or 1 under the pointer).
+    var pinOpacity: Float { pin.opacity }
+    /// Whether the pointer is over the picture (the sharing note shows while it is).
+    var pointerOnPicture: Bool { hovering }
+
+    /// Clicks count over the button's square, the same area that brightens it.
+    func pinHit(_ p: NSPoint) -> Bool {
+        pinFrameInView?.contains(p) ?? false
+    }
+
+    /// A press and release on the button, without dragging between, switches Snap to Corners.
+    /// A drag that starts on it moves the picture, as anywhere else.
+    static func clickToggles(pressedOnPin: Bool, moved: Bool, releasedOnPin: Bool) -> Bool {
+        pressedOnPin && !moved && releasedOnPin
+    }
+
+    /// After the picture moves (snapping into a corner after a click), the button is bright only
+    /// if the pointer is still over it: macOS may not report leaving it when the window, not the
+    /// pointer, moves.
+    private func refreshPinHover() {
+        guard let window, let f = pinFrameInView else { return }
+        showPin(f.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
+        moveObserver = nil
+        if let window {
+            moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak self] _ in
+                self?.refreshPinHover()
+            }
+        }
+    }
+
+    private func showPin(_ bright: Bool) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        pin.opacity = bright ? 1 : Self.pinIdleOpacity
+        CATransaction.commit()
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas { removeTrackingArea(t) }
         guard let L = layout else { return }
         let r = CGRect(x: L.pad, y: L.pad, width: L.content.width, height: L.content.height)
         addTrackingArea(NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+        if let p = pinFrameInView {
+            addTrackingArea(NSTrackingArea(rect: p, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: ["pin": true]))
+        }
     }
 
-    override func mouseEntered(with event: NSEvent) {
+    override func mouseEntered(with event: NSEvent) { pointerEntered(pin: event.trackingArea?.userInfo?["pin"] != nil) }
+    override func mouseExited(with event: NSEvent) { pointerExited(pin: event.trackingArea?.userInfo?["pin"] != nil) }
+
+    /// The button's area lies inside the picture's: entering or leaving it leaves the note alone.
+    func pointerEntered(pin isPin: Bool) {
+        if isPin { showPin(true); return }
         hovering = true
         if noteEnabled { showNote(true) }
     }
 
-    override func mouseExited(with event: NSEvent) {
+    func pointerExited(pin isPin: Bool) {
+        if isPin { showPin(false); return }
         hovering = false
         if noteHideTimer?.isValid != true { showNote(false) }
     }
@@ -249,6 +348,7 @@ final class PiPView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        pinPressed = pinHit(convert(event.locationInWindow, from: nil))
         dragStartMouse = NSEvent.mouseLocation
         dragStartOrigin = window?.frame.origin ?? .zero
         moved = false
@@ -264,7 +364,15 @@ final class PiPView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { dragStartMouse = nil }
+        defer { dragStartMouse = nil; pinPressed = false }
+        // a click on the button (pressed and released on it, without dragging) switches snapping;
+        // a drag that starts on it moves the picture, as anywhere else
+        let releasedOnPin = pinHit(convert(event.locationInWindow, from: nil))
+        if Self.clickToggles(pressedOnPin: pinPressed, moved: moved, releasedOnPin: releasedOnPin) {
+            onToggleSnap?()
+            return
+        }
+        if pinPressed && !moved { return }   // pressed on the button, released off it: nothing
         guard moved, let window, let L = layout else { return }
         let center = NSPoint(x: window.frame.minX + L.pad + L.content.width / 2,
                              y: window.frame.minY + L.pad + L.content.height / 2)

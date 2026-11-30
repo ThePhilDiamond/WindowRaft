@@ -34,6 +34,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         panel.pipView.onZoomSteps = { [weak self] steps in self?.zoom(by: steps) }
         panel.pipView.onPinch = { [weak self] m in self?.pinch(m) }
         panel.pipView.onPinchBegan = { [weak self] in self?.pinchZoom = nil }
+        panel.pipView.onToggleSnap = { [weak self] in self?.toggleSnapToCorners() }
         applySharing()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in self?.relayout() }
@@ -398,6 +399,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         let L = currentLayout(on: screen)
         let sameSize = panel.frame.size == L.window.size
         let zoom = CGFloat(settings.zoomPercent) / 100
+        panel.pipView.snapping = settings.placement == .corners
         panel.pipView.apply(L, shape: settings.shape, scale: screen.backingScaleFactor)
         panel.pipView.setZoom(zoom)
         panel.setFrame(L.window, display: true, animate: animated && sameSize && panel.isVisible)

@@ -123,6 +123,84 @@ enum Selftest {
                   "Stop Floating is \(floating ? "enabled" : "greyed out") \(floating ? "while" : "unless") a picture is floating, got enabled \(stop.isEnabled)")
         }
 
+        // The Snap to Corners button, on screens 600, 956 and 1440 points high, at every shape, size, and
+        // aspects from a narrow sidebar (1:5) to a wide strip (5:1): either no button (the picture too
+        // small for one), or a 20 to 28 point circle at least 4 points inside the picture's shape, in its
+        // bottom half, reaching past its middle, and clear of the sharing note's tallest pill at the top.
+        // On the 956-point screen, every window from 9:16 to 16:9 gets one at every size and shape.
+        var pinOK = true, pinWhy = "", pinMissing = ""
+        for screenH in [600, 956, 1440] as [CGFloat] {
+            let sf = NSRect(x: 0, y: 0, width: (screenH * 1.54).rounded(), height: screenH)
+            let vf = NSRect(x: 0, y: 0, width: sf.width, height: screenH - 33)
+            for shape in Shape.allCases {
+                for aspect in [0.2, 0.25, 0.3, 0.4, 9.0 / 16.0, 0.75, 1, 4.0 / 3.0, 16.0 / 9.0, 2.5, 5] as [CGFloat] {
+                    for size in Settings.sizeChoices {
+                        let l = Layout.make(screenFrame: sf, visibleFrame: vf, aspect: aspect, sizePercent: size, shape: shape, corner: .bottomRight)
+                        let w = l.content.width, h = l.content.height
+                        guard let b = Layout.pinButton(width: w, height: h, radius: l.radius) else {
+                            if screenH == 956 && aspect >= 9.0 / 16.0 - 0.001 && aspect <= 16.0 / 9.0 + 0.001 { pinMissing = "\(shape) \(aspect) \(size)%" }
+                            continue
+                        }
+                        let rho = b.width / 2 + 4, c = NSPoint(x: b.midX, y: b.midY)
+                        let R = min(l.radius, w / 2, h / 2)
+                        let q = NSPoint(x: min(max(c.x, R), w - R), y: min(max(c.y, R), h - R))
+                        let inside = c.x >= rho && c.x <= w - rho && c.y >= rho && c.y <= h - rho
+                            && (R <= rho || hypot(c.x - q.x, c.y - q.y) <= R - rho)
+                        let isCircle = abs(w - h) < 1 && R >= h / 2 - 0.5
+                        let noteBottom = h - (isCircle ? h * 0.16 : max(6, h * 0.05)) - 20
+                        if !(inside && b.width == b.height && (20...28).contains(b.width) && b.maxX > w / 2 && c.y < h / 2 && b.maxY < noteBottom) {
+                            pinOK = false; pinWhy = "\(screenH)-point screen, \(shape) \(aspect) \(size)%: button \(b) in \(w) x \(h), radius \(R)"
+                        }
+                    }
+                }
+            }
+        }
+        check(pinOK, "the Snap to Corners button sits inside the picture, below the note, 20 to 28 points across\(pinWhy.isEmpty ? "" : ", not at " + pinWhy)")
+        check(pinMissing.isEmpty, "every window from 9:16 to 16:9 has the button, missing at \(pinMissing)")
+        let view = PiPView()
+        let pl = layout()
+        view.frame = CGRect(origin: .zero, size: pl.window.size)
+        view.apply(pl, shape: .rounded, scale: 2)
+        check(view.pinIconDrawn, "the button's icon is drawn when the picture first appears")
+        let pinArea = view.pinFrameInView ?? .zero
+        check(pinArea.width > 0 && view.trackingAreas.contains { $0.userInfo?["pin"] != nil && $0.rect == pinArea },
+              "the button has its own pointer area, the size of the button")
+        var toggles = 0
+        view.onToggleSnap = { toggles += 1 }
+        let onPin = NSPoint(x: pinArea.midX, y: pinArea.midY)
+        let middle = NSPoint(x: pl.pad + pl.content.width / 2, y: pl.pad + pl.content.height / 2)
+        func click(_ down: NSPoint, _ up: NSPoint) {
+            for (type, p) in [(NSEvent.EventType.leftMouseDown, down), (.leftMouseUp, up)] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    if type == .leftMouseDown { view.mouseDown(with: e) } else { view.mouseUp(with: e) }
+                }
+            }
+        }
+        click(onPin, onPin)
+        check(toggles == 1, "a click on the button switches Snap to Corners, got \(toggles) switches")
+        click(middle, middle)
+        click(onPin, middle)
+        click(middle, onPin)
+        check(toggles == 1, "a click elsewhere on the picture, or one pressed or released off the button, switches nothing, got \(toggles - 1)")
+        check(PiPView.clickToggles(pressedOnPin: true, moved: false, releasedOnPin: true)
+              && !PiPView.clickToggles(pressedOnPin: true, moved: true, releasedOnPin: true),
+              "a drag that starts on the button moves the picture instead of switching")
+        view.pointerEntered(pin: false)
+        view.pointerEntered(pin: true)
+        let bright = view.pinOpacity
+        view.pointerExited(pin: true)
+        check(bright == 1 && view.pinOpacity == PiPView.pinIdleOpacity && PiPView.pinIdleOpacity < 1 && view.pointerOnPicture,
+              "the button is faint, solid under the pointer, and leaving it for the picture keeps the sharing note's hover")
+        view.pointerExited(pin: false)
+        view.snapping = false
+        let crossed = view.pinSymbolName
+        view.snapping = true
+        check(view.pinSymbolName == "pin.fill" && crossed == "pin.slash"
+              && NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil) != nil
+              && NSImage(systemSymbolName: "pin.slash", accessibilityDescription: nil) != nil,
+              "the button shows a pin while snapping and a crossed-out pin while not, and both symbols exist")
+
         // Remembered options, in a scratch defaults domain.
         let suite = "io.github.thephildiamond.FloatPiP.selftest"
         let scratch = UserDefaults(suiteName: suite)!

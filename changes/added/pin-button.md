@@ -1,0 +1,1 @@
+- A small round button in the picture's bottom-right corner switches Snap to Corners without opening the menu. It stays faint until the pointer is over it, and shows a pin while the picture snaps to corners and a crossed-out pin while it stays where you drop it. Very small or narrow pictures have no button; the menu item still works.
