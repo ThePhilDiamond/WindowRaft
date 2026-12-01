@@ -375,7 +375,7 @@ enum Selftest {
         let back = view.button(.smaller).map { !$0.bright && $0.fill == PictureButton.restingFill && $0.iconOpacity == PictureButton.restingIcon } ?? false
         view.pointerMoved(to: NSPoint(x: -500, y: -500))
         check(restInside && inInside && lit && othersDark && back && leaves == 1 && !view.cardShowing && !view.pointerOnPicture && !view.noteShowing
-              && view.cardLayeredRight,
+              && view.cardLayeredRight && view.cardHasEdge,
               "inside a large picture the buttons rest faint, the card shows with the pointer on the picture, only the button under it brightens, and leaving reports once")
 
         var toggles = 0, steps: [Int] = [], anchors: [NSPoint] = []
