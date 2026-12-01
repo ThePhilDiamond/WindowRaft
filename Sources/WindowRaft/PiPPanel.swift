@@ -61,7 +61,8 @@ final class PiPView: NSView {
     private let controlsLayer = CALayer()
     private let cardLayer = CAShapeLayer()
     private let buttons: [PictureControl: PictureButton] = Dictionary(uniqueKeysWithValues: PictureControl.allCases.map { ($0, PictureButton()) })
-    static let cardFill: CGFloat = 0.5
+    /// The card: a dark fill (seen on light pictures) with a light outline (seen on dark ones).
+    static let cardFill: CGFloat = 0.55, cardEdge: CGFloat = 0.55
     private var pressedControl: PictureControl?
     private var windowObservers: [NSObjectProtocol] = []
     /// Whether the pointer is on the picture or the card's place: the card shows, and so does the
@@ -128,6 +129,8 @@ final class PiPView: NSView {
         buttons[.smaller]?.symbol = "minus"
         buttons[.larger]?.symbol = "plus"
         cardLayer.fillColor = NSColor.black.withAlphaComponent(Self.cardFill).cgColor
+        cardLayer.strokeColor = NSColor.white.withAlphaComponent(Self.cardEdge).cgColor
+        cardLayer.lineWidth = 1
         controlsLayer.addSublayer(cardLayer)
         for c in PictureControl.allCases { if let b = buttons[c] { controlsLayer.addSublayer(b.layer) } }
         root.addSublayer(controlsLayer)
@@ -390,6 +393,10 @@ final class PiPView: NSView {
     var cardShowing: Bool { controlsLayer.opacity == 1 && (layout?.controls.beside == true || cardLayer.opacity == 1) }
     var buttonsShowing: Bool { controlsLayer.opacity == 1 }
     var noteShowing: Bool { note.opacity == 1 }
+    /// Whether the card has a light outline, so it shows on dark backgrounds.
+    var cardHasEdge: Bool {
+        cardLayer.lineWidth >= 1 && (cardLayer.strokeColor?.alpha ?? 0) >= 0.5 && (cardLayer.strokeColor?.components?.first ?? 0) > 0.9
+    }
     var noteFrame: CGRect { note.frame }
     /// Beside the picture: the card above the shadows and below the picture. Inside: above the picture.
     var cardLayeredRight: Bool {
