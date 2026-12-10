@@ -4,6 +4,12 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-10
+
+### Fixed
+
+- The card behind the picture's buttons now has a light outline, so it shows on dark windows and backgrounds. Before, only the buttons' rings showed there.
+
 ## [0.6.0] - 2026-11-30
 
 ### Added
@@ -76,7 +82,8 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 - Drag the picture to move it; it snaps to the nearest corner. FloatPiP remembers your choices.
 - The picture floats the way macOS and calling apps show floating video: two soft shadows and a faint hairline, with no border.
 
-[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.4.0...v0.4.1

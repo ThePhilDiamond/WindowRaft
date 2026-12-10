@@ -1,1 +1,0 @@
-- The card behind the picture's buttons now has a light outline, so it shows on dark windows and backgrounds. Before, only the buttons' rings showed there.
