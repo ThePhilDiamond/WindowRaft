@@ -4,6 +4,12 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-10
+
+### Fixed
+
+- Window Raft no longer uses the processor each time the pointer moves while nothing is floating. It watches the pointer, to bring up the picture's buttons, only while a picture is showing; before, it did from the moment it opened.
+
 ## [0.6.1] - 2026-12-10
 
 ### Fixed
@@ -82,7 +88,8 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 - Drag the picture to move it; it snaps to the nearest corner. FloatPiP remembers your choices.
 - The picture floats the way macOS and calling apps show floating video: two soft shadows and a faint hairline, with no border.
 
-[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.4.1...v0.5.0

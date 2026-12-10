@@ -1,1 +1,0 @@
-- Window Raft no longer uses the processor each time the pointer moves while nothing is floating. It watches the pointer, to bring up the picture's buttons, only while a picture is showing; before, it did from the moment it opened.
