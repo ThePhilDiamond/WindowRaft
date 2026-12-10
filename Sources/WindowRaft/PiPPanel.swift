@@ -4,7 +4,11 @@ import QuartzCore
 /// The floating panel: borderless, always on top, on every Space and over
 /// full-screen apps, never takes focus, and left out of screen sharing.
 final class PiPPanel: NSPanel {
-    init() {
+    /// On from when the picture shows until it goes, so nothing is watched with nothing floating.
+    private let pointerWatch: PointerWatch
+
+    init(pointerWatch: PointerWatch = PointerWatch()) {
+        self.pointerWatch = pointerWatch
         super.init(contentRect: NSRect(x: 0, y: 0, width: 320, height: 180),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -19,6 +23,19 @@ final class PiPPanel: NSPanel {
         sharingType = .none               // not in screen captures (tested on macOS 26.6.2)
         animationBehavior = .none
         contentView = PiPView()
+        pointerWatch.onMove = { [weak self] in self?.pipView.refreshPointer() }
+    }
+
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        pointerWatch.start()
+        pipView.refreshPointer()          // where it is now: nothing was watching until here
+    }
+
+    override func orderOut(_ sender: Any?) {
+        pointerWatch.stop()
+        pipView.pointerMoved(to: nil)     // so the next picture doesn't start with this one's card out
+        super.orderOut(sender)
     }
 
     override var canBecomeKey: Bool { false }

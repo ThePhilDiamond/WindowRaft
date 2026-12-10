@@ -1,8 +1,8 @@
 import AppKit
 import CryptoKit
 
-/// `Window Raft --selftest`: checks the panel's layout, the remembered options, updates, and the
-/// menu's Stop Floating item, without opening a window or capturing anything, so CI can run it.
+/// `Window Raft --selftest`: checks the panel's layout, the remembered options, updates, the
+/// menu's Stop Floating item, and the pointer watching, without showing or capturing anything on screen, so CI can run it.
 /// The expected numbers are the styling rules in README.md ("How it looks").
 enum Selftest {
     private static var passed = 0
@@ -425,6 +425,60 @@ enum Selftest {
         check(view.button(.pin)?.symbol == "pin.fill" && crossed == "pin.slash" && view.button(.larger)?.symbol == "plus" && view.button(.smaller)?.symbol == "minus"
               && ["pin.fill", "pin.slash", "plus", "minus"].allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil },
               "the buttons show a pin (crossed out when not snapping), a plus and a minus, and those symbols exist")
+
+        // The pointer is watched only between start and stop: once however often it is started, taken
+        // away wholly by stop, and again by a later start.
+        do {
+            var installs = 0, removed: [Int] = [], moves = 0
+            var report: (() -> Void)?
+            let watch = PointerWatch(install: { installs += 1; report = $0; return [installs * 10, installs * 10 + 1] },
+                                     remove: { removed.append($0 as? Int ?? -1) })
+            watch.onMove = { moves += 1 }
+            watch.stop()
+            let offAtFirst = !watch.isOn && installs == 0 && removed.isEmpty
+            watch.start(); watch.start()
+            report?()
+            let onOnce = watch.isOn && installs == 1 && moves == 1
+            watch.stop(); watch.stop()
+            let off = !watch.isOn && removed == [10, 11]
+            watch.start()
+            report?()
+            let again = watch.isOn && installs == 2 && moves == 2
+            watch.stop()
+            check(offAtFirst && onOnce && off && again && removed == [10, 11, 20, 21],
+                  "the pointer is watched only between start and stop, once at a time; got \(installs) starts, \(moves) moves, removed \(removed)")
+        }
+
+        // The panel watches from when it shows until it goes, and forgets the pointer when it goes. (Shown
+        // fully transparent and off every screen, so nothing is seen.)
+        do {
+            var events: [String] = [], report: (() -> Void)?
+            let panel = PiPPanel(pointerWatch: PointerWatch(install: { report = $0; events.append("on"); return [0] }, remove: { _ in events.append("off") }))
+            let l = air(30)
+            panel.pipView.apply(l, shape: .rounded, scale: 2)
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.setFrame(NSRect(origin: NSPoint(x: -30000, y: -30000), size: l.window.size), display: false)
+            panel.orderOut(nil)
+            let quietAtFirst = events.isEmpty
+            panel.orderFrontRegardless()
+            panel.orderFrontRegardless()
+            let onOnce = events == ["on"]
+            let middle = NSPoint(x: l.contentOrigin.x + l.content.width / 2, y: l.contentOrigin.y + l.content.height / 2)
+            panel.pipView.pointerMoved(to: middle)
+            report?()                       // a move: read again, and the pointer isn't out there
+            let readAgain = !panel.pipView.pointerIn
+            panel.pipView.pointerMoved(to: middle)
+            panel.orderOut(nil)
+            let forgot = !panel.pipView.pointerIn && events == ["on", "off"]
+            panel.pipView.pointerMoved(to: middle)
+            panel.orderFrontRegardless()
+            let readAtShow = !panel.pipView.pointerIn
+            panel.orderOut(nil)
+            check(quietAtFirst && onOnce && readAgain && forgot && readAtShow && events == ["on", "off", "on", "off"],
+                  "the pointer is watched while the picture shows and not otherwise; got \(events), read on a move \(readAgain), forgotten \(forgot), read at show \(readAtShow)")
+            check(PointerWatch.systemMonitors {}.count == 2, "the pointer is watched over other apps' windows and this app's")
+        }
 
         // Remembered options, in a scratch defaults domain.
         let suite = "io.github.thephildiamond.FloatPiP.selftest"
