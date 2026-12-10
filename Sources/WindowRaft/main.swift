@@ -52,10 +52,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         // settled after the current layout finishes, and only if the pointer is still away
         panel.pipView.onPointerLeft = { [weak self] in DispatchQueue.main.async { self?.settleHeld() } }
         panel.acceptsMouseMovedEvents = true
-        // The card follows the pointer: every move, over this app's windows or others' (mouse moves
-        // need no permission to watch), is checked against the picture while it shows.
-        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp]) { [weak self] _ in self?.pointerMoved() }
-        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] e in self?.pointerMoved(); return e }
         applySharing()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in self?.relayout() }
@@ -394,7 +390,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     /// (skipping choices that wouldn't change the picture), with the picture moved so the clicked
     /// button stays under the pointer, ready for another click.
     private func stepSize(_ step: Int, control: PictureControl, anchor: NSPoint) {
-        guard let next = Settings.effectiveStep(from: settings.sizePercent, step: step, height: height(at:)) else { return }
+        // (not if the picture went while the button was held down)
+        guard panel.isVisible, let next = Settings.effectiveStep(from: settings.sizePercent, step: step, height: height(at:)) else { return }
         let start = pictureCenter
         settings.sizePercent = next
         let screen = self.screen
@@ -439,11 +436,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
                             slideFrom: before.map { CGVector(dx: $0.x - after.x, dy: $0.y - after.y) })
         panel.pipView.setZoom(CGFloat(settings.zoomPercent) / 100)
         panel.pipView.dragShifted(by: CGVector(dx: next.window.minX - old.x, dy: next.window.minY - old.y))
-    }
-
-    private func pointerMoved() {
-        guard panel.isVisible else { return }
-        panel.pipView.refreshPointer()
     }
 
     /// The picture's height at a size choice, on its screen now.

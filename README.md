@@ -14,6 +14,7 @@ Window Raft was called FloatPiP until version 0.2.0.
 
 - Window Raft sees only the window you pick in macOS's own window picker, and only while it is floating. It needs no Screen Recording permission.
 - Nothing is saved: each picture is drawn on screen and discarded.
+- While a picture floats, Window Raft follows where the pointer is, to bring up the picture's buttons and its sharing note. It doesn't save or send that.
 - No account, no analytics. Window Raft goes online only to check GitHub for a newer version, a minute after it opens and then once a day (turn that off in its menu), and to download an update you choose to install. See [docs/UPDATES.md](docs/UPDATES.md).
 
 ## System requirements
@@ -69,7 +70,7 @@ A video-calling app may draw its own preview of what you share. Check the first 
 
 ## Light on the Mac
 
-Window Raft captures the window at the picture's own size, at most 30 frames a second, and only while it is showing.
+Window Raft captures the window at the picture's own size, at most 30 frames a second, and only while it is showing. It watches the pointer, to bring up the picture's buttons, only while a picture is showing too.
 
 ## Contributing
 
