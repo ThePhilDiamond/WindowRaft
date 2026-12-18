@@ -42,7 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         capture.delegate = self
         capture.onPickerClosed = { [weak self] in self?.hint.hide() }
         panel.pipView.onDragEnded = { [weak self] center in self?.dropped(at: center) }
-        panel.pipView.onDragMoved = { [weak self] center in self?.dragMoved(to: center) }
+        panel.pipView.onDragMoved = { [weak self] content, pointer in self?.dragMoved(content: content, pointer: pointer) }
         panel.pipView.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         panel.pipView.onZoomSteps = { [weak self] steps in self?.zoom(by: steps) }
         panel.pipView.onPinch = { [weak self] m in self?.pinch(m) }
@@ -407,35 +407,36 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     /// its corner (the one it was resized from, so a picture that grew past the middle of the screen
     /// doesn't jump to the other side).
     private func settleHeld() {
-        guard heldCenter != nil, !panel.pipView.pointerIn else { return }
+        guard heldCenter != nil, !panel.pipView.pointerIn, !panel.pipView.isDragging else { return }
         heldCenter = nil
         relayout(animated: true)
     }
 
-    /// While dragging: the card changes side once the picture's center is a margin past the middle
-    /// of its screen, sliding across under the still picture.
-    private func dragMoved(to center: NSPoint) {
-        guard let L = lastLayout, let current = cardOnLeft, let currentTop = cardOnTop else { return }
-        let target = NSScreen.screens.first { $0.frame.contains(center) } ?? screen
-        let left = Controls.side(current: current, centerX: center.x, area: target.visibleFrame)
-        let top = Controls.top(current: currentTop, centerY: center.y, area: target.visibleFrame)
-        guard left != current || top != currentTop else { return }
-        cardOnLeft = left
-        cardOnTop = top
-        let content = NSRect(x: center.x - L.content.width / 2, y: center.y - L.content.height / 2,
-                             width: L.content.width, height: L.content.height)
-        // a picture too wide for room beside it keeps its card inside, as it was
-        let next = Layout.build(content: content, shape: settings.shape, cardOnLeft: left, cardOnTop: top, cardInside: !L.controls.beside)
-        let before = panel.pipView.cardCenter
-        let old = panel.frame.origin
-        lastLayout = next
-        panel.setFrame(next.window, display: false)
-        let box = next.controls.card.boundingBoxOfPath
-        let after = NSPoint(x: next.window.minX + next.contentOrigin.x + box.midX, y: next.window.minY + next.contentOrigin.y + box.midY)
-        panel.pipView.apply(next, shape: settings.shape, scale: target.backingScaleFactor,
-                            slideFrom: before.map { CGVector(dx: $0.x - after.x, dy: $0.y - after.y) })
-        panel.pipView.setZoom(CGFloat(settings.zoomPercent) / 100)
-        panel.pipView.dragShifted(by: CGVector(dx: next.window.minX - old.x, dy: next.window.minY - old.y))
+    /// While dragging: the picture follows the pointer on the display under the pointer, and moves
+    /// to another display, at its size there, the moment the pointer crosses onto it; its window
+    /// never reaches past that display's edge (DragPlacement says why). On one display, the card
+    /// changes side once the picture's center is a margin past the display's middle, sliding across
+    /// under the still picture.
+    private func dragMoved(content: NSRect, pointer: NSPoint) {
+        guard let L = lastLayout, let left = cardOnLeft, let top = cardOnTop else { return }
+        let screens = NSScreen.screens
+        let homeID = screen.displayID
+        guard let home = screens.firstIndex(where: { $0.displayID == homeID }) else { return }
+        let r = DragPlacement.place(content: content, pointer: pointer,
+                                    displays: screens.map { DisplayArea(frame: $0.frame, visibleFrame: $0.visibleFrame) },
+                                    home: home, cardOnLeft: left, cardOnTop: top, cardInside: !L.controls.beside,
+                                    aspect: aspect, sizePercent: settings.sizePercent, shape: settings.shape, corner: settings.corner)
+        let target = screens[r.home]
+        var slide: CGVector?
+        if !r.switched, r.cardOnLeft != left || r.cardOnTop != top, let before = panel.pipView.cardCenter {
+            let box = r.layout.controls.card.boundingBoxOfPath
+            slide = CGVector(dx: before.x - (r.layout.content.minX + box.midX), dy: before.y - (r.layout.content.minY + box.midY))
+        }
+        cardOnLeft = r.cardOnLeft
+        cardOnTop = r.cardOnTop
+        if r.switched { settings.screenID = target.displayID }
+        show(r.layout, on: target, slideFrom: slide)
+        if r.switched { panel.pipView.restartDrag(content: r.layout.content, pointer: pointer) }
     }
 
     /// The picture's height at a size choice, on its screen now.
@@ -478,16 +479,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         return side
     }
 
+    /// Mid-drag, the picture is laid out where the drag has it (at its new size, centered where it
+    /// was, even past the display's edge), not where it was last dropped.
     private func currentLayout(on screen: NSScreen) -> Layout {
-        Layout.make(screen: screen, aspect: aspect, sizePercent: settings.sizePercent, shape: settings.shape,
-                    corner: settings.corner, freeCenter: heldCenter ?? (settings.placement == .free ? settings.freeCenter : nil),
-                    cardOnLeft: cardSide(on: screen).left, cardOnTop: cardSide(on: screen).top)
+        let side = cardSide(on: screen)
+        let rest = Layout.make(screen: screen, aspect: aspect, sizePercent: settings.sizePercent, shape: settings.shape,
+                               corner: settings.corner, freeCenter: heldCenter ?? (settings.placement == .free ? settings.freeCenter : nil),
+                               cardOnLeft: side.left, cardOnTop: side.top)
+        guard panel.pipView.isDragging, let was = lastLayout?.content else { return rest }
+        let s = rest.content.size
+        return Layout.build(content: NSRect(x: (was.midX - s.width / 2).rounded(), y: (was.midY - s.height / 2).rounded(), width: s.width, height: s.height),
+                            shape: settings.shape, cardOnLeft: side.left, cardOnTop: side.top, cardInside: !rest.controls.beside)
     }
 
     @discardableResult
     private func relayout(animated: Bool = false) -> CGSize {
         let screen = self.screen
-        let L = currentLayout(on: screen)
+        let pixels = show(currentLayout(on: screen), on: screen, animated: animated)
+        // a layout mid-drag (a zoom, the window's shape changing, a display change): the drag goes on from it
+        if let L = lastLayout { panel.pipView.restartDrag(content: L.content, pointer: NSEvent.mouseLocation) }
+        return pixels
+    }
+
+    /// Shows a layout on its display, its window kept off every other display (DragPlacement says
+    /// why), and sizes the capture for it. Returns the capture size in pixels.
+    @discardableResult
+    private func show(_ layout: Layout, on screen: NSScreen, animated: Bool = false, slideFrom: CGVector? = nil) -> CGSize {
+        let L = layout.clipped(home: screen.frame, others: NSScreen.screens.filter { $0.displayID != screen.displayID }.map(\.frame))
         // animated only if the picture keeps its place in the window (the card can change sides)
         let sameSize = panel.frame.size == L.window.size && lastLayout?.contentOrigin == L.contentOrigin
         let zoom = CGFloat(settings.zoomPercent) / 100
@@ -495,21 +513,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         panel.pipView.canGrow = Settings.effectiveStep(from: settings.sizePercent, step: 1, height: height(at:)) != nil
         panel.pipView.canShrink = Settings.effectiveStep(from: settings.sizePercent, step: -1, height: height(at:)) != nil
         lastLayout = L
-        panel.pipView.apply(L, shape: settings.shape, scale: screen.backingScaleFactor)
+        panel.pipView.apply(L, shape: settings.shape, scale: screen.backingScaleFactor, slideFrom: slideFrom)
         panel.pipView.setZoom(zoom)
-        panel.setFrame(L.window, display: true, animate: animated && sameSize && panel.isVisible)
+        panel.setFrame(L.window, display: true, animate: animated && sameSize && panel.isVisible && !panel.pipView.isDragging)
         panel.pipView.refreshPointer()
         let pixels = L.capturePixels(scale: screen.backingScaleFactor, aspect: aspect, shape: settings.shape, zoom: zoom)
         capture.setPixelSize(pixels)
         return pixels
     }
 
-    /// After a drag: snapped to the nearest corner of the display it was dropped on, or,
-    /// with free placement, left there (kept wholly on screen).
+    /// After a drag: snapped to the nearest corner of its display (the one the pointer was on, as
+    /// the drag left it), or, with free placement, left there (kept wholly on screen).
     private func dropped(at center: NSPoint) {
         pinchZoom = nil
         heldCenter = nil
-        let target = NSScreen.screens.first { $0.frame.contains(center) } ?? screen
+        let target = screen
         settings.screenID = target.displayID
         if settings.placement == .free {
             settings.freeCenter = center

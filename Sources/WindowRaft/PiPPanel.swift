@@ -100,8 +100,9 @@ final class PiPView: NSView {
     /// The pointer has left the picture and the card's place.
     var onPointerLeft: (() -> Void)?
 
-    /// Called as the picture is dragged, with its center in screen coordinates.
-    var onDragMoved: ((NSPoint) -> Void)?
+    /// Called as the picture is dragged, with where the drag puts the picture and the pointer, in
+    /// screen coordinates. The app places the window (DragPlacement); the view doesn't move it.
+    var onDragMoved: ((NSRect, NSPoint) -> Void)?
     /// Called on release after a drag, with the picture's center in screen coordinates.
     var onDragEnded: ((NSPoint) -> Void)?
     var menuProvider: (() -> NSMenu)?
@@ -114,7 +115,8 @@ final class PiPView: NSView {
 
     private var layout: Layout?
     private var dragStartMouse: NSPoint?
-    private var dragStartOrigin = NSPoint.zero
+    /// The picture's rectangle on screen when the drag started (or was last restarted).
+    private var dragStartContent = NSRect.zero
     private var moved = false
 
     init() {
@@ -225,13 +227,6 @@ final class PiPView: NSView {
         guard let layout, let window else { return nil }
         let b = layout.controls.card.boundingBoxOfPath
         return NSPoint(x: window.frame.minX + layout.contentOrigin.x + b.midX, y: window.frame.minY + layout.contentOrigin.y + b.midY)
-    }
-
-    /// The window moved under a drag (the card changed side, so the window changed shape): the drag
-    /// continues from the window's new place.
-    func dragShifted(by d: CGVector) {
-        dragStartOrigin.x += d.dx
-        dragStartOrigin.y += d.dy
     }
 
     // MARK: The screen-share note
@@ -452,35 +447,57 @@ final class PiPView: NSView {
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         pressedControl = control(at: convert(event.locationInWindow, from: nil))
-        dragStartMouse = NSEvent.mouseLocation
-        dragStartOrigin = window?.frame.origin ?? .zero
-        moved = false
+        beginDrag(at: NSEvent.mouseLocation)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = dragStartMouse, let window else { return }
-        let now = NSEvent.mouseLocation
-        let dx = now.x - start.x, dy = now.y - start.y
+        drag(to: NSEvent.mouseLocation)
+    }
+
+    /// The picture's rectangle on screen now: the app moves the window only through `apply`, so
+    /// the layout's picture is where the picture is.
+    var pictureOnScreen: NSRect? { layout?.content }
+
+    /// A press that may start a drag, with the pointer on screen.
+    func beginDrag(at pointer: NSPoint) {
+        dragStartMouse = pointer
+        dragStartContent = pictureOnScreen ?? .zero
+        moved = false
+    }
+
+    /// The pointer moved with the button down: past 3 points it is a drag, and the picture goes
+    /// with the pointer (placed by the app).
+    func drag(to pointer: NSPoint) {
+        guard let start = dragStartMouse else { return }
+        let dx = pointer.x - start.x, dy = pointer.y - start.y
         if !moved && hypot(dx, dy) < 3 { return }
         moved = true
-        window.setFrameOrigin(NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy))
-        if let L = layout {
-            onDragMoved?(NSPoint(x: window.frame.minX + L.contentOrigin.x + L.content.width / 2,
-                                 y: window.frame.minY + L.contentOrigin.y + L.content.height / 2))
-        }
+        onDragMoved?(dragStartContent.offsetBy(dx: dx, dy: dy), pointer)
+    }
+
+    /// Whether a drag is under way (past its first 3 points, the button still down).
+    var isDragging: Bool { dragStartMouse != nil && moved }
+
+    /// The app moved the picture to another display mid-drag, at a new size: the drag goes on from there.
+    func restartDrag(content: NSRect, pointer: NSPoint) {
+        guard dragStartMouse != nil else { return }
+        dragStartMouse = pointer
+        dragStartContent = content
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { dragStartMouse = nil; pressedControl = nil }
+        // the drag is over before the app hears of it, so the drop lays the picture out as a drop
+        let wasDragging = isDragging
+        let pressed = pressedControl
+        dragStartMouse = nil
+        pressedControl = nil
         let released = control(at: convert(event.locationInWindow, from: nil))
-        if let c = Self.clicked(pressed: pressedControl, moved: moved, released: released) {
+        if let c = Self.clicked(pressed: pressed, moved: moved, released: released) {
             act(c)
             return
         }
-        guard moved, let window, let L = layout else { return }
-        let center = NSPoint(x: window.frame.minX + L.contentOrigin.x + L.content.width / 2,
-                             y: window.frame.minY + L.contentOrigin.y + L.content.height / 2)
-        onDragEnded?(center)
+        guard wasDragging, let p = pictureOnScreen else { return }
+        onDragEnded?(NSPoint(x: p.midX, y: p.midY))
     }
 
     override func scrollWheel(with event: NSEvent) {

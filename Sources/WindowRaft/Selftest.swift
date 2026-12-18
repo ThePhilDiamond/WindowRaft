@@ -338,6 +338,113 @@ enum Selftest {
                   "a size step near the screen's edge still ends with the button under the pointer")
         }
 
+        // Two displays, as Phil's DisplayLink monitor sat: a 2x laptop and a 1x 1440p monitor above it,
+        // further left. The picture belongs to the display under the pointer, and its window never
+        // reaches past that display's edge (DragPlacement).
+        let laptop = DisplayArea(frame: screen, visibleFrame: visible)
+        let monitor = DisplayArea(frame: NSRect(x: -850, y: 956, width: 2560, height: 1440), visibleFrame: NSRect(x: -850, y: 956, width: 2560, height: 1440))
+        let pair = [laptop, monitor]
+        func onLaptop(_ center: NSPoint) -> Layout {
+            Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 70, shape: .rounded, corner: .topLeft, freeCenter: center)
+        }
+        let high = onLaptop(NSPoint(x: 735, y: 700))
+        let up = [monitor.frame]
+        let cut = high.clipped(home: screen, others: up)
+        check(high.window.intersects(monitor.frame) && !cut.window.intersects(monitor.frame) && cut.window.maxY == screen.maxY
+              && cut.window.minX == high.window.minX && cut.window.minY == high.window.minY && cut.window.maxX == high.window.maxX
+              && cut.content == high.content && cut.contentOrigin == CGPoint(x: high.content.minX - cut.window.minX, y: high.content.minY - cut.window.minY),
+              "a window reaching onto another display is cut at that edge only, the picture keeping its place, got \(cut.window)")
+        let nudged = Layout.build(content: high.content.offsetBy(dx: 0.3, dy: 0.7), shape: .rounded, cardOnLeft: true).clipped(home: screen, others: up)
+        check(nudged.window == nudged.window.integral && nudged.window.maxY == screen.maxY && !nudged.window.intersects(monitor.frame),
+              "a cut window is on whole points, its cut edge exactly on the display's edge, got \(nudged.window)")
+        let corner = layout()
+        check(!screen.contains(corner.window) && corner.clipped(home: screen, others: []).window == corner.window
+              && corner.clipped(home: screen, others: up).window == corner.window,
+              "an edge with no display beyond keeps the window's shadow room (a corner picture's window, so it can slide into its corner)")
+        let tidy = Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded, corner: .topLeft, freeCenter: NSPoint(x: 735, y: 460))
+        check(tidy.clipped(home: screen, others: up).window == tidy.window, "a window wholly on its display is left as it is")
+        let halfway = Layout.build(content: tidy.content.offsetBy(dx: 0.5, dy: 0.5), shape: .rounded, cardOnLeft: true)
+        check(halfway.clipped(home: screen, others: up).window == halfway.window,
+              "a window off whole points that needs no cut is left exactly as it is (so a drop can slide into its corner)")
+        func place(_ content: NSRect, _ pointer: NSPoint, home: Int = 0, left: Bool = true, top: Bool = true, in displays: [DisplayArea] = pair, size: Int = 70) -> DragPlacement.Result {
+            DragPlacement.place(content: content, pointer: pointer, displays: displays, home: home, cardOnLeft: left, cardOnTop: top, cardInside: true,
+                                aspect: 16.0 / 9.0, sizePercent: size, shape: .rounded, corner: .topLeft)
+        }
+        // dragged up past the laptop's top with the pointer still on the laptop
+        let past = high.content.offsetBy(dx: 0, dy: 200)
+        let stay = place(past, NSPoint(x: past.midX, y: 950))
+        check(stay.home == 0 && !stay.switched && stay.layout.content == past && !stay.layout.window.intersects(monitor.frame),
+              "with the pointer on its display the picture follows it there, its window kept off the other display, got \(stay.layout.window)")
+        // the pointer crosses onto the monitor, halfway across the picture and a tenth of the way up
+        let pointer = NSPoint(x: past.midX, y: 960)
+        let grab = NSRect(x: pointer.x - past.width / 2, y: pointer.y - past.height / 10, width: past.width, height: past.height)
+        let moved = place(grab, pointer)
+        let m = moved.layout.content
+        check(moved.home == 1 && moved.switched && m.height == 1008 && near((pointer.x - m.minX) / m.width, 0.5, 0.01)
+              && monitor.visibleFrame.contains(m) && m.minY - pointer.y < 50 && !moved.layout.window.intersects(screen),
+              "when the pointer crosses onto another display the picture moves wholly onto it at its size there (70% of 1440, 1008), the pointer's place across it kept and the picture just past the edge, its window off the first display, got \(m) in \(moved.layout.window)")
+        // at 30% the picture fits with room around it, so the pointer's place across it is kept off center too
+        let small30 = NSRect(x: 300, y: 700, width: 510, height: 287)
+        let grip = NSPoint(x: small30.minX + small30.width / 4, y: 960)
+        let quarter = place(small30.offsetBy(dx: 0, dy: grip.y - 700 - 28.7), grip, size: 30).layout.content
+        check(quarter.height == 432 && near((grip.x - quarter.minX) / quarter.width, 0.25, 0.01),
+              "held a quarter of the way across, the picture is still held there on the new display at its size there (30% of 1440, 432), got \(quarter)")
+        let homeAgain = place(m, NSPoint(x: m.midX, y: 900), home: 1)
+        check(homeAgain.home == 0 && homeAgain.switched && homeAgain.layout.content.height == 669 && screen.contains(homeAgain.layout.content)
+              && !homeAgain.layout.window.intersects(monitor.frame),
+              "and back onto the laptop at its size there (70% of 956, 669), got \(homeAgain.layout.content)")
+        // crossing down past the laptop's 33-point menu bar, held halfway down the picture: the pointer stays on it
+        let down = place(m, NSPoint(x: m.midX, y: 955), home: 1).layout.content
+        check(down.height == 669 && screen.contains(down) && down.maxY == screen.maxY && NSMouseInRect(NSPoint(x: m.midX, y: 955), down, false),
+              "crossing past a menu bar, the picture stays under the pointer (the drop clears the menu bar), got \(down)")
+        let gap = place(past, NSPoint(x: 1800, y: 1500))
+        let gapAbove = place(m, NSPoint(x: 1800, y: 1500), home: 1)
+        check(gap.home == 0 && !gap.switched && gapAbove.home == 1 && !gapAbove.switched, "with the pointer over no display the picture stays on its display")
+        check(DragPlacement.display(under: NSPoint(x: 100, y: 956), in: pair.map(\.frame)) == 0 && DragPlacement.display(under: NSPoint(x: 100, y: 956.5), in: pair.map(\.frame)) == 1
+              && DragPlacement.display(under: NSPoint(x: 100, y: 2396), in: pair.map(\.frame)) == 1,
+              "a display's top row is on it, as AppKit counts pointer positions")
+        let keep = place(NSRect(x: 600, y: 300, width: 300, height: 169), NSPoint(x: 700, y: 400), left: true)
+        let keepEnd = place(NSRect(x: 600, y: 395, width: 300, height: 169), NSPoint(x: 700, y: 400), top: false)
+        let keepTop = place(NSRect(x: 600, y: 330, width: 300, height: 169), NSPoint(x: 700, y: 400), top: true)
+        check(keep.cardOnLeft && !keepEnd.cardOnTop && keepTop.cardOnTop,
+              "on one display, the card keeps its side and its end until the picture is a margin past the middle")
+        // pressed on the card beside a small picture, out past its right edge, and dragged onto a monitor to the right
+        let beside = [laptop, DisplayArea(frame: NSRect(x: 1470, y: 0, width: 2560, height: 1440), visibleFrame: NSRect(x: 1470, y: 0, width: 2560, height: 1440))]
+        let smallPic = NSRect(x: 1250, y: 400, width: 178, height: 100)
+        let card = place(smallPic, NSPoint(x: 1471, y: 450), left: false, in: beside, size: 10)
+        check(card.home == 1 && beside[1].frame.contains(card.layout.content) && !card.layout.window.intersects(screen),
+              "dragged by the card beside it, the picture still lands wholly on the new display, got \(card.layout.content)")
+        // a display went away mid-drag: the drag's picture is on no display, the pointer on the laptop
+        let lost = place(NSRect(x: -1500, y: 3000, width: 900, height: 506), NSPoint(x: 735, y: 478))
+        check(lost.switched && lost.home == 0 && screen.contains(lost.layout.content) && !lost.layout.window.intersects(monitor.frame),
+              "a drag whose picture is on no display places it afresh on the pointer's display, got \(lost.layout.content)")
+
+        // The view reports where a drag puts the picture and leaves the window to the app.
+        do {
+            let v = PiPView()
+            v.frame = CGRect(origin: .zero, size: tidy.window.size)
+            v.apply(tidy, shape: .rounded, scale: 2)
+            var reports: [(NSRect, NSPoint)] = []
+            v.onDragMoved = { reports.append(($0, $1)) }
+            var draggingAtDrop: Bool?
+            v.onDragEnded = { _ in draggingAtDrop = v.isDragging }
+            v.beginDrag(at: NSPoint(x: 1200, y: 100))
+            v.drag(to: NSPoint(x: 1201, y: 101))
+            let quiet = reports.isEmpty && !v.isDragging
+            v.drag(to: NSPoint(x: 1190, y: 105))
+            let first = reports.last
+            let dragging = v.isDragging
+            let elsewhere = NSRect(x: -500, y: 1200, width: 900, height: 506)
+            v.restartDrag(content: elsewhere, pointer: NSPoint(x: -100, y: 1300))
+            v.drag(to: NSPoint(x: -96, y: 1300))
+            let second = reports.last
+            if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { v.mouseUp(with: up) }
+            check(quiet && dragging && first?.0 == tidy.content.offsetBy(dx: -10, dy: 5) && first?.1 == NSPoint(x: 1190, y: 105)
+                  && second?.0 == elsewhere.offsetBy(dx: 4, dy: 0) && reports.count == 2 && draggingAtDrop == false && !v.isDragging,
+                  "a drag starts past 3 points, reports the picture moved with the pointer, goes on from where the app moves it, and is over before the drop is reported")
+        }
+
         // The card in a view: the pointer brings it, its buttons click, and leaving reports once.
         func makeView(_ l: Layout) -> PiPView {
             let v = PiPView()
