@@ -4,6 +4,12 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-18
+
+### Fixed
+
+- Dragging the picture between two displays with different pixel densities (such as a Retina laptop and an external monitor) no longer shows it zoomed into one corner and cut off with square corners. The picture now belongs to the display under the pointer: the moment the pointer crosses, it moves wholly onto the other display at its size there, and until then any part of it past the edge of its display is hidden.
+
 ## [0.6.2] - 2026-12-10
 
 ### Fixed
@@ -88,7 +94,8 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 - Drag the picture to move it; it snaps to the nearest corner. FloatPiP remembers your choices.
 - The picture floats the way macOS and calling apps show floating video: two soft shadows and a faint hairline, with no border.
 
-[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.5.0...v0.6.0
