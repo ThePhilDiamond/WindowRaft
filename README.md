@@ -36,12 +36,14 @@ Click the menu bar icon, or right-click the floating picture:
 
 - **Pick a Window / Pick Another Window**: opens macOS's window picker; a new choice replaces the current window.
 - **Stop Floating**: closes the floating picture; greyed out until you pick a window.
-- **Snap to Corners** (on by default): drag the picture to move it. While this is ticked, it settles into the nearest corner of the screen you drop it on, as macOS's own picture in picture does; untick it and the picture stays where you let go, kept wholly on screen. The pin button on the picture switches it too (see [Buttons on the picture](#buttons-on-the-picture)).
+- **Snap to Corners** (on by default): drag the picture to move it. While this is ticked, it settles into the nearest corner of its screen when you drop it, as macOS's own picture in picture does; untick it and the picture stays where you let go, kept wholly on screen. The pin button on the picture switches it too (see [Buttons on the picture](#buttons-on-the-picture)).
 - **Size (Height of Screen)**: the picture's height as a share of the screen's height, from 10% to 90% (30% by default). The picture is never under 100 points high, room for its buttons (unless the window is so wide that the picture couldn't fit across the screen at that height).
 - **Shape**: Rounded (the default) and Rectangle (sharp corners) show the whole window, never stretched; Circle shows the middle of it.
 - **Zoom (Center of Window)**: 100% shows the whole window; 125% to 400% show its center larger, cutting away the edges, such as a call app's buttons. Scroll or pinch on the picture to zoom in 10% steps or smoothly.
 - **Hide from Screen Sharing** (on by default): keeps the picture out of screen sharing. A small note on the picture says whether people watching your share can see it; it shows for a few seconds when the picture appears, and whenever the pointer is over it or its button card. It sits at the top of the picture, or at the bottom when the button card is in a top corner.
 - **Show Sharing Note on Picture** (on by default): turn the note off if you find it distracting.
+
+With more than one display, the picture is on the display under the pointer. Drag it across and the moment the pointer crosses, the picture moves wholly onto the other display at its size there (Size is a share of each display's height), keeping the pointer on it; until then, any part of it past the edge of its display is hidden. You drop it on the display the pointer is on, clear of its menu bar and Dock.
 
 Window Raft remembers your choices. It stops by itself when the window closes, or when you stop it from macOS's screen-sharing icon in the menu bar.
 
