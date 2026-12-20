@@ -109,7 +109,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
             menu.addItem(item("What's New in \(v)", #selector(openReleasePage)))
             menu.addItem(.separator())
         }
-        menu.addItem(item(capture.isRunning ? "Pick Another Window…" : "Pick a Window…", #selector(pickWindow)))
+        menu.addItem(item(capture.isRunning ? "Switch Window…" : "Pick a Window…", #selector(pickWindow)))
         menu.addItem(AppController.stopItem(floating: capture.isRunning, target: self))
         if !capture.isRunning, let lastStop {
             let note = NSMenuItem(title: lastStop, action: nil, keyEquivalent: "")
@@ -209,7 +209,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     }
 
     @objc private func pickWindow() {
-        hint.show()
+        hint.show(current: capture.floatingWindow())   // before pick() stops the floating window
         capture.pick()
     }
     @objc func stopPiP() { capture.stop() }

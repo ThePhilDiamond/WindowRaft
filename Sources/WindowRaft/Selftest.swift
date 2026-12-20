@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import CoreMedia
+import ScreenCaptureKit
 
 /// `Window Raft --selftest`: checks the panel's layout, the remembered options, updates, the
 /// menu's Stop Floating item, and the pointer watching, without showing or capturing anything on screen, so CI can run it.
@@ -626,6 +627,25 @@ enum Selftest {
         let callWindow = CGRect(x: 100, y: 100, width: 800, height: 600)
         check(!FrontWatch.isFront(5, owner: 10, in: [entry(41, 10, 0, CGRect(x: 120, y: 130, width: 600, height: 400)), entry(5, 10, 0, callWindow)]),
               "a smaller window of the app over it (a popped-out chat over a maximized call) is another window in front")
+        // measured on macOS 26: a captured window gets a 66 x 20 window of its app over its buttons, 16 points in
+        let badge = CGRect(x: callWindow.minX + 16, y: callWindow.minY + 16, width: 66, height: 20)
+        check(FrontWatch.isFront(5, owner: 10, in: [entry(44, 10, 0, badge), entry(5, 10, 0, callWindow)]),
+              "the small window macOS puts over a captured window's buttons doesn't count as another window")
+        check(FrontWatch.isFront(150054, owner: 10, in: [entry(150632, 10, 0, CGRect(x: 675, y: 143, width: 66, height: 20)),
+                                                         entry(150054, 10, 0, CGRect(x: 659, y: 127, width: 771, height: 625))]),
+              "the badge exactly as recorded on System Settings (20 December 2026) is passed over")
+        check(!FrontWatch.isFront(5, owner: 10, in: [entry(45, 10, 0, CGRect(x: callWindow.maxX - 50, y: callWindow.minY + 16, width: 66, height: 20)),
+                                                    entry(5, 10, 0, callWindow)]),
+              "a small window of the app reaching past the window's edge is another window")
+        check(!FrontWatch.isFront(5, owner: 10, in: [entry(46, 10, 0, CGRect(x: callWindow.minX + 20, y: callWindow.minY + 20, width: 101, height: 20)),
+                                                    entry(5, 10, 0, callWindow)]),
+              "a window on it wider than 100 points counts")
+        check(!FrontWatch.isFront(5, owner: 10, in: [entry(47, 10, 0, CGRect(x: callWindow.minX + 20, y: callWindow.minY + 20, width: 20, height: 101)),
+                                                    entry(5, 10, 0, callWindow)]),
+              "a window on it taller than 100 points counts")
+        check(FrontWatch.isFront(5, owner: 10, in: [entry(48, 10, 0, CGRect(x: callWindow.minX + 20, y: callWindow.minY + 20, width: 100, height: 100)),
+                                                    entry(5, 10, 0, callWindow)]),
+              "a window on it of 100 points each way is passed over")
         check(FrontWatch.isFront(5, owner: 10, in: [entry(42, 10, 0, CGRect(x: 0, y: 0, width: 50, height: 50), alpha: 0), entry(5, 10, 0, callWindow)]),
               "an invisible window of the app doesn't count")
         check(!FrontWatch.isFront(5, owner: 10, in: [entry(6, 10, 0, callWindow)]), "a window not on screen (closed or minimized) isn't in front")
@@ -668,6 +688,28 @@ enum Selftest {
               "the word that a new window was chosen brings the picture back by itself, before any look")
         check(Capture.frameInterval(slowed: false) == CMTime(value: 1, timescale: 30) && Capture.frameInterval(slowed: true) == CMTime(value: 1, timescale: 1),
               "at most 30 frames a second, one while the picture steps aside")
+
+        check(PickerHint.appKitFrame(CGRect(x: 659, y: 127, width: 771, height: 625), mainHeight: 1117)
+                == NSRect(x: 659, y: 365, width: 771, height: 625),
+              "the already-floating notice sits on the window (window-list bounds turned into screen coordinates)")
+        check(PickerHint.cardFits(NSSize(width: 304, height: 64), in: NSSize(width: 328, height: 88))
+                && !PickerHint.cardFits(NSSize(width: 304, height: 64), in: NSSize(width: 327, height: 400))
+                && !PickerHint.cardFits(NSSize(width: 304, height: 64), in: NSSize(width: 800, height: 87)),
+              "the already-floating card shows only on a window with room for it and a 12-point margin")
+        let stackAbove: [[String: Any]] = [[kCGWindowNumber as String: NSNumber(value: 30)], [kCGWindowNumber as String: NSNumber(value: 77)]]
+        check(PickerHint.isJustAbove(77, in: stackAbove) && !PickerHint.isJustAbove(30, in: stackAbove) && !PickerHint.isJustAbove(77, in: []),
+              "the notice is reordered only when it isn't the window just over its window (Cmd-Tab finishes)")
+        let switching = Capture.pickerConfiguration(leavingOut: 61898, bundleID: "raft")
+        check(switching.excludedWindowIDs == [61898], "Switch Window leaves the floating window out of the picker")
+        check(Capture.pickerConfiguration(leavingOut: nil, bundleID: "raft").excludedWindowIDs.isEmpty,
+              "Pick a Window, with nothing floating, leaves no window out")
+        check(switching.excludedBundleIDs == ["raft"] && switching.allowedPickerModes == [.singleWindow]
+                && !switching.allowsChangingSelectedContent,
+              "the picker offers single windows, never Window Raft's own, and macOS's menu can't change the capture")
+        check(Capture.isOneWindow(style: .window, windows: 1), "one window is floated")
+        check(!Capture.isOneWindow(style: .window, windows: 2), "two windows at once are not (only one picture floats)")
+        check(!Capture.isOneWindow(style: .display, windows: 1) && !Capture.isOneWindow(style: .application, windows: 1),
+              "a whole screen or app is not (it would need the Screen Recording permission)")
 
         if failures.isEmpty {
             print("Window Raft selftest: all \(passed) checks passed.")
