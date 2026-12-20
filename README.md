@@ -47,6 +47,8 @@ With more than one display, the picture is on the display under the pointer. Dra
 
 Window Raft remembers your choices. It stops by itself when the window closes, or when you stop it from macOS's screen-sharing icon in the menu bar.
 
+The picture steps aside while the window it shows is the front window, since that window is already in view: click the window, or switch to its app while it's that app's front window, and the picture hides; bring any other window forward and the picture comes back where it was. A picture that first appears over its window already in front stays until another window has been in front (Window Raft's own menu and window picker don't count). Any other window of its app counts, even a small one: a pop-up that the app draws as a window of its own (some suggestion lists do) brings the picture back while it's open. Window Raft floats single windows, never a whole screen, so this always applies.
+
 ## Buttons on the picture
 
 Three round buttons on a small dark card change the picture without opening the menu. From the bottom:
@@ -72,7 +74,15 @@ A video-calling app may draw its own preview of what you share. Check the first 
 
 ## Light on the Mac
 
-Window Raft captures the window at the picture's own size, at most 30 frames a second, and only while it is showing. It watches the pointer, to bring up the picture's buttons, only while a picture is showing too.
+Window Raft captures the window at the picture's own size, at most 30 frames a second, and only while a picture floats; while the picture steps aside for its window, at one frame a second. It watches the pointer, to bring up the picture's buttons, only while a picture is showing too.
+
+## Protected video
+
+While a picture floats, Window Raft is capturing a window, and macOS treats that like recording the screen. Some streaming services play protected video only when nothing is recording, so a movie or show in Chrome or another browser (Prime Video, for one) may refuse to play, or play with a black picture and sound, while a picture floats. Hiding the picture doesn't help, because its window is still being captured. Other apps that capture the screen cause the same block, such as DisplayLink Manager, which drives DisplayLink displays. To watch:
+
+- Choose **Stop Floating** while you watch, and float the window again afterward.
+- Or turn off **Use graphics acceleration when available** in Chrome's settings (chrome://settings/system); some people report that this lets the video play, sometimes at lower quality.
+- Or try Safari, which handles protected video differently (not yet checked with Window Raft).
 
 ## Contributing
 
