@@ -1,0 +1,1 @@
+- The picture hides while the window it shows is the front window, and comes back when another window is in front.

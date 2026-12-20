@@ -1,0 +1,1 @@
+- README: a Protected video section on why streaming services may refuse to play while a picture floats, and what to do.

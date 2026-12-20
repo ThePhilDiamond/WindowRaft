@@ -14,6 +14,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     /// After a size step with Snap to Corners on, where the picture is held so the button stays under
     /// the pointer; it settles into the nearest corner when the pointer leaves it. Nil otherwise.
     private var heldCenter: NSPoint?
+    private var frontHiding = FrontHiding()
     /// The layout last applied to the panel.
     private var lastLayout: Layout?
     /// The button card's side: the side nearer the screen's edge where the picture was put (its
@@ -551,14 +552,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
 
     func captureDidReceive(_ surface: IOSurfaceRef) {
         panel.pipView.show(surface)
-        if !panel.isVisible {
+        if !panel.isVisible && !frontHiding.hidden {
             lastStop = nil
             panel.orderFrontRegardless()
             panel.pipView.flashNote()
         }
     }
 
+    /// The picture hides while its own window is in front (FrontHiding says when), and comes back
+    /// when another window is.
+    func captureWindow(_ id: CGWindowID, inFront: Bool?) {
+        let canHide = panel.isVisible && !panel.pipView.isDragging
+        guard frontHiding.update(window: id, inFront: inFront, canHide: canHide) else { return }
+        capture.slowed = frontHiding.hidden
+        if frontHiding.hidden {
+            panel.orderOut(nil)
+        } else if inFront == nil ? capture.isRunning : capture.confirmWindow() {
+            // (after a look, a closed window ends the capture here instead of coming back; a new
+            // window just chosen isn't looked at yet, as Capture is still switching to it)
+            panel.orderFrontRegardless()
+        }
+    }
+
     func captureDidEnd(reason: String?) {
+        frontHiding = FrontHiding()
         heldCenter = nil
         panel.orderOut(nil)
         panel.pipView.clear()

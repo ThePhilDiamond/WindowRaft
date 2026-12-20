@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import CoreMedia
 
 /// `Window Raft --selftest`: checks the panel's layout, the remembered options, updates, the
 /// menu's Stop Floating item, and the pointer watching, without showing or capturing anything on screen, so CI can run it.
@@ -606,6 +607,67 @@ enum Selftest {
         check(again.corner == .topLeft && again.shape == .circle && again.screenID == 7, "options are remembered")
         check(again.zoomPercent == 170 && again.placement == .free && again.freeCenter == NSPoint(x: 321, y: 654), "zoom and free position are remembered")
         scratch.removePersistentDomain(forName: suite)
+
+        // The picture hides while its own window is in front. A window list, front to back:
+        // Window Raft's panel (layer 3), a palette of the call app (process 10, layer 3), then the
+        // call app's windows 5 and 6, then another app's window.
+        func entry(_ n: UInt32, _ pid: Int32, _ layer: Int, _ frame: CGRect? = nil, alpha: Double = 1) -> [String: Any] {
+            var e: [String: Any] = [kCGWindowNumber as String: NSNumber(value: n), kCGWindowOwnerPID as String: NSNumber(value: pid),
+                                    kCGWindowLayer as String: NSNumber(value: layer), kCGWindowAlpha as String: NSNumber(value: alpha)]
+            if let frame { e[kCGWindowBounds as String] = frame.dictionaryRepresentation }
+            return e
+        }
+        var list = [entry(90, 99, 3), entry(40, 10, 3), entry(5, 10, 0), entry(6, 10, 0), entry(7, 20, 0)]
+        check(FrontWatch.isFront(5, owner: 10, in: list), "the app's first ordinary window is in front, past floating windows and palettes")
+        check(!FrontWatch.isFront(6, owner: 10, in: list), "the app's second window is not in front")
+        check(!FrontWatch.isFront(5, owner: 10, in: []), "with no window list, nothing is in front")
+        check(FrontWatch.isFront(5, owner: 10, in: [entry(7, 20, 0), entry(5, 10, 0)]),
+              "only the window's own app's windows count (another app's window listed ahead doesn't hide it)")
+        let callWindow = CGRect(x: 100, y: 100, width: 800, height: 600)
+        check(!FrontWatch.isFront(5, owner: 10, in: [entry(41, 10, 0, CGRect(x: 120, y: 130, width: 600, height: 400)), entry(5, 10, 0, callWindow)]),
+              "a smaller window of the app over it (a popped-out chat over a maximized call) is another window in front")
+        check(FrontWatch.isFront(5, owner: 10, in: [entry(42, 10, 0, CGRect(x: 0, y: 0, width: 50, height: 50), alpha: 0), entry(5, 10, 0, callWindow)]),
+              "an invisible window of the app doesn't count")
+        check(!FrontWatch.isFront(5, owner: 10, in: [entry(6, 10, 0, callWindow)]), "a window not on screen (closed or minimized) isn't in front")
+        var frontApp: pid_t? = 20
+        var looks: [Bool?] = []
+        let watch = FrontWatch(frontPID: { frontApp }, windowList: { list }, ownPID: 99)
+        watch.onCheck = { looks.append($0) }
+        watch.watch(window: 5, owner: 10)
+        check(looks == [false] && !watch.isPolling, "while another app is in front the window isn't, and nothing polls")
+        frontApp = 10; watch.check()
+        check(looks.last == true && watch.isPolling, "with its app in front the window is in front, and its app's windows are looked at often")
+        list = [entry(6, 10, 0), entry(5, 10, 0)]; watch.check()
+        check(looks.last == false && watch.isPolling, "switching to another window of the same app is seen")
+        frontApp = 20; watch.check()
+        check(looks.last == false && !watch.isPolling, "when another app comes forward, the frequent looks stop")
+        frontApp = 99; watch.check()
+        check(looks.last == .some(nil) && !watch.isPolling, "with Window Raft itself in front (its picker, its menu) a look tells nothing")
+        frontApp = 10; watch.check(); watch.stop()
+        let seen = looks.count
+        watch.check()
+        check(!watch.isWatching && !watch.isPolling && looks.count == seen, "once stopped, nothing is watched or reported")
+
+        var hiding = FrontHiding()
+        check(!hiding.update(window: 5, inFront: nil, canHide: true) && !hiding.update(window: 5, inFront: true, canHide: true) && !hiding.hidden,
+              "a look while Window Raft's picker is in front isn't 'behind', so coming back to the picked window keeps the picture")
+        hiding = FrontHiding()
+        check(!hiding.update(window: 5, inFront: true, canHide: true) && !hiding.hidden,
+              "a picture first shown over its window already in front stays (picking a window always shows it)")
+        check(!hiding.update(window: 5, inFront: false, canHide: true) && !hiding.hidden, "another window in front: the picture shows")
+        check(!hiding.update(window: 5, inFront: true, canHide: false) && !hiding.hidden, "while the picture can't hide (being dragged) it stays")
+        check(hiding.update(window: 5, inFront: true, canHide: true) && hiding.hidden, "and hides at the next look once it can")
+        check(!hiding.update(window: 5, inFront: true, canHide: false) && hiding.hidden, "once hidden it stays hidden while its window is in front")
+        check(!hiding.update(window: 5, inFront: nil, canHide: true) && hiding.hidden, "a look that tells nothing leaves it hidden")
+        check(hiding.update(window: 5, inFront: false, canHide: false) && !hiding.hidden, "another window in front: the picture comes back")
+        _ = hiding.update(window: 5, inFront: true, canHide: true)
+        check(hiding.update(window: 8, inFront: true, canHide: true) && !hiding.hidden,
+              "choosing another window brings the picture back, even with the new window in front")
+        _ = hiding.update(window: 8, inFront: false, canHide: true); _ = hiding.update(window: 8, inFront: true, canHide: true)
+        check(hiding.update(window: 9, inFront: nil, canHide: true) && !hiding.hidden,
+              "the word that a new window was chosen brings the picture back by itself, before any look")
+        check(Capture.frameInterval(slowed: false) == CMTime(value: 1, timescale: 30) && Capture.frameInterval(slowed: true) == CMTime(value: 1, timescale: 1),
+              "at most 30 frames a second, one while the picture steps aside")
 
         if failures.isEmpty {
             print("Window Raft selftest: all \(passed) checks passed.")
