@@ -4,6 +4,17 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
+### Added
+
+- The picture hides while the window it shows is the front window, and comes back when another window is in front.
+
+### Changed
+
+- README: a Protected video section on why streaming services may refuse to play while a picture floats, and what to do.
+- One window at a time: the menu item to choose another window is now Switch Window, which stops the current picture before floating the next; while the picker is open, the window floating until then isn't offered and is marked as already floating. A choice of more windows or a whole screen is ignored, so Window Raft doesn't need the Screen Recording permission.
+
 ## [0.6.3] - 2026-12-18
 
 ### Fixed
@@ -94,7 +105,8 @@ All notable changes to Window Raft (called FloatPiP until 0.2.0) are listed here
 - Drag the picture to move it; it snaps to the nearest corner. FloatPiP remembers your choices.
 - The picture floats the way macOS and calling apps show floating video: two soft shadows and a faint hairline, with no border.
 
-[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/ThePhilDiamond/WindowRaft/compare/v0.6.0...v0.6.1
