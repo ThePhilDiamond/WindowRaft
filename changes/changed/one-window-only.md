@@ -1,0 +1,1 @@
+- One window at a time: the menu item to choose another window is now Switch Window, which stops the current picture before floating the next; while the picker is open, the window floating until then isn't offered and is marked as already floating. A choice of more windows or a whole screen is ignored, so Window Raft doesn't need the Screen Recording permission.

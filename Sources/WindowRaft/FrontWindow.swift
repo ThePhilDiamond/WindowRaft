@@ -1,10 +1,14 @@
 import AppKit
 
 /// Watches whether the floating window is the one in front: the front ordinary window (layer 0)
-/// of the frontmost app, passing over that app's fully transparent windows. Any other window of
-/// the app in front counts, even a small one over it: telling a pop-up (a suggestion list) from a
-/// real window (a popped-out chat) would be a guess. The window list gives each window's number,
-/// owner, layer, and opacity without the Screen Recording permission. It
+/// of the frontmost app, passing over that app's fully transparent windows and its small windows
+/// sitting wholly on the floating window. While a window is captured and its app is in front,
+/// macOS puts a 66 x 20 point window of that app over its close, minimize, and zoom buttons
+/// (measured on macOS 26, 20 December 2026); nothing in the window list but its size and place
+/// tells it from a real window, and the same goes for the indicator beside a text cursor. Any
+/// larger window of the app in front counts, even one inside the floating window's edges (a
+/// popped-out chat). The window list gives each window's number, owner, layer, bounds, and
+/// opacity without the Screen Recording permission. It
 /// looks when an app comes to the front or the Space changes, and, while the window's own app is
 /// in front, four times a second, to see a switch between that app's windows (macOS announces no
 /// such switch to other apps). While Window Raft itself is in front (its window picker, its
@@ -79,15 +83,30 @@ final class FrontWatch {
         onCheck?(front == pid && Self.isFront(id, owner: pid, in: windowList()))
     }
 
+    /// The largest a window of the app sitting on the floating window can be, in points each way,
+    /// and still be passed over as part of it (its button badge is 66 x 20).
+    static let smallOnWindow: CGFloat = 100
+
     /// Whether `id` is the front ordinary window of the app with process `pid` in a front-to-back
-    /// window list, passing over that app's fully transparent windows.
+    /// window list, passing over that app's fully transparent windows and its small windows wholly
+    /// on `id`.
     static func isFront(_ id: CGWindowID, owner pid: pid_t, in list: [[String: Any]]) -> Bool {
-        let first = list.first {
+        func number(_ e: [String: Any]) -> CGWindowID? { (e[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+        func bounds(_ e: [String: Any]) -> CGRect? {
+            (e[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        }
+        let own = list.filter {
             ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
                 && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
                 && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0
         }
-        return (first?[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id
+        let area = own.first { number($0) == id }.flatMap(bounds)
+        for e in own {
+            if number(e) == id { return true }
+            if let area, let b = bounds(e), area.contains(b), b.width <= smallOnWindow, b.height <= smallOnWindow { continue }
+            return false
+        }
+        return false
     }
 }
 

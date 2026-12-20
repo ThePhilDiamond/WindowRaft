@@ -34,7 +34,7 @@ If you can't see the icon, macOS may be hiding it: on a Mac with a camera notch,
 
 Click the menu bar icon, or right-click the floating picture:
 
-- **Pick a Window / Pick Another Window**: opens macOS's window picker; a new choice replaces the current window.
+- **Pick a Window / Switch Window**: opens macOS's window picker. Window Raft floats one window at a time: Switch Window stops the current picture first, then floats the window you choose; the window floating until then isn't offered, and is marked as already floating while the picker is open. Press Escape in the picker to leave nothing floating. A choice of more windows or a whole screen is ignored.
 - **Stop Floating**: closes the floating picture; greyed out until you pick a window.
 - **Snap to Corners** (on by default): drag the picture to move it. While this is ticked, it settles into the nearest corner of its screen when you drop it, as macOS's own picture in picture does; untick it and the picture stays where you let go, kept wholly on screen. The pin button on the picture switches it too (see [Buttons on the picture](#buttons-on-the-picture)).
 - **Size (Height of Screen)**: the picture's height as a share of the screen's height, from 10% to 90% (30% by default). The picture is never under 100 points high, room for its buttons (unless the window is so wide that the picture couldn't fit across the screen at that height).
@@ -47,7 +47,7 @@ With more than one display, the picture is on the display under the pointer. Dra
 
 Window Raft remembers your choices. It stops by itself when the window closes, or when you stop it from macOS's screen-sharing icon in the menu bar.
 
-The picture steps aside while the window it shows is the front window, since that window is already in view: click the window, or switch to its app while it's that app's front window, and the picture hides; bring any other window forward and the picture comes back where it was. A picture that first appears over its window already in front stays until another window has been in front (Window Raft's own menu and window picker don't count). Any other window of its app counts, even a small one: a pop-up that the app draws as a window of its own (some suggestion lists do) brings the picture back while it's open. Window Raft floats single windows, never a whole screen, so this always applies.
+The picture steps aside while the window it shows is the front window, since that window is already in view: click the window, or switch to its app while it's that app's front window, and the picture hides; bring any other window forward and the picture comes back where it was. A picture that first appears over its window already in front stays until another window has been in front (Window Raft's own menu and window picker don't count). Any other window of its app counts, apart from small ones sitting on the window (up to 100 points each way, such as the badge macOS puts over a shared window's buttons): a pop-up that the app draws as a larger window of its own (some suggestion lists do) brings the picture back while it's open. Window Raft floats single windows, never a whole screen, so this always applies.
 
 ## Buttons on the picture
 
