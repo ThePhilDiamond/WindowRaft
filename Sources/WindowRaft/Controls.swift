@@ -7,7 +7,7 @@ import AppKit
 /// card's height it slides out beside the picture instead (a curved band around a circle), while
 /// the pointer is on the picture or the card's place. Inside or beside, it is on one side, the
 /// card's side: the side nearer the screen's edge, decided where the picture is put and kept while
-/// it resizes (see `side`).
+/// it resizes (see `cardOnLeft`).
 /// All positions are in the picture's own coordinates: y up from its bottom, and beside the
 /// picture, outside its bounds.
 struct Controls {
@@ -45,7 +45,7 @@ struct Controls {
     ///   - onLeft, onTop: the card's corner.
     ///   - inside: put the card inside the picture even below 240 points, where it fits (for a picture
     ///     too wide for the screen to have room beside it).
-    static func make(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool, onLeft: Bool, onTop: Bool = false,
+    static func forPicture(width w: CGFloat, height h: CGFloat, radius: CGFloat, circle: Bool, onLeft: Bool, onTop: Bool = false,
                      inside forceInside: Bool = false) -> Controls {
         let r = max(0, min(radius, w / 2, h / 2))
         var card: Controls
@@ -82,16 +82,16 @@ struct Controls {
     /// The card's side for a picture centered at `x` on a screen whose usable area spans `area`
     /// (true: left): the side nearer that edge, but kept (`current`) until the center is
     /// `sideMargin` past the middle. Nil `current`: no side yet, so the nearer edge.
-    static func side(current: Bool?, centerX x: CGFloat, area: NSRect) -> Bool {
-        nearLow(current: current, at: x, low: area.minX, high: area.maxX)
+    static func cardOnLeft(current: Bool?, centerX x: CGFloat, area: NSRect) -> Bool {
+        nearerLowEdge(current: current, at: x, low: area.minX, high: area.maxX)
     }
 
     /// The same for top and bottom (true: top).
-    static func top(current: Bool?, centerY y: CGFloat, area: NSRect) -> Bool {
-        !nearLow(current: current.map { !$0 }, at: y, low: area.minY, high: area.maxY)
+    static func cardOnTop(current: Bool?, centerY y: CGFloat, area: NSRect) -> Bool {
+        !nearerLowEdge(current: current.map { !$0 }, at: y, low: area.minY, high: area.maxY)
     }
 
-    private static func nearLow(current: Bool?, at v: CGFloat, low: CGFloat, high: CGFloat) -> Bool {
+    private static func nearerLowEdge(current: Bool?, at v: CGFloat, low: CGFloat, high: CGFloat) -> Bool {
         let mid = (low + high) / 2, band = sideMargin * (high - low) / 2
         switch current {
         case true?: return v < mid + band
@@ -101,16 +101,16 @@ struct Controls {
     }
 
     /// The angle between neighbouring buttons on a circle of radius `rho`.
-    private static func step(_ rho: CGFloat) -> CGFloat { 2 * asin(min(1, (buttonSide + gap) / 2 / rho)) }
+    private static func buttonAngle(_ rho: CGFloat) -> CGFloat { 2 * asin(min(1, (buttonSide + gap) / 2 / rho)) }
 
     /// A band along an arc, with round ends.
-    private static func band(center c: CGPoint, rho: CGFloat, from a0: CGFloat, to a1: CGFloat, width: CGFloat) -> CGPath {
+    private static func arcBand(center c: CGPoint, rho: CGFloat, from a0: CGFloat, to a1: CGFloat, width: CGFloat) -> CGPath {
         let arc = CGMutablePath()
         arc.addArc(center: c, radius: rho, startAngle: a0, endAngle: a1, clockwise: false)
         return arc.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 1)
     }
 
-    private static func make(_ p: Placement, centers: [CGPoint], cardRect: CGRect, cornerRadius: CGFloat, tucked: CGVector) -> Controls {
+    private static func rectCard(_ p: Placement, centers: [CGPoint], cardRect: CGRect, cornerRadius: CGFloat, tucked: CGVector) -> Controls {
         let cr = min(cornerRadius, cardRect.width / 2)
         let reach = cardRect.insetBy(dx: -Self.reach, dy: -Self.reach)
         return Controls(placement: p, centers: zip(PictureControl.allCases, centers).reduce(into: [:]) { $0[$1.0] = $1.1 },
@@ -124,12 +124,12 @@ struct Controls {
         if circle {
             let c = CGPoint(x: w / 2, y: h / 2), rho = r - circleEdge - cardWidth / 2
             guard rho > cardWidth else { return nil }
-            let s = step(rho), mid = -CGFloat.pi / 4
+            let s = buttonAngle(rho), mid = -CGFloat.pi / 4
             let angles = [mid - s, mid, mid + s]
             let centers = angles.map { CGPoint(x: c.x + rho * cos($0), y: c.y + rho * sin($0)) }
             return Controls(placement: .insideRight, centers: zip(PictureControl.allCases, centers).reduce(into: [:]) { $0[$1.0] = $1.1 },
-                            card: band(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth),
-                            reachArea: band(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth + 2 * reach),
+                            card: arcBand(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth),
+                            reachArea: arcBand(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth + 2 * reach),
                             tucked: .zero)
         }
         // in from a rounded corner far enough that the card's round bottom stays `edge` inside it
@@ -141,7 +141,7 @@ struct Controls {
         // (at 240 points and up the card is well below the sharing note; the selftest checks it)
         guard card.minX >= edge else { return nil }
         let centers = (0..<3).map { CGPoint(x: card.midX, y: card.minY + cardPad + buttonSide / 2 + CGFloat($0) * (buttonSide + gap)) }
-        return make(.insideRight, centers: centers, cardRect: card, cornerRadius: r, tucked: .zero)
+        return rectCard(.insideRight, centers: centers, cardRect: card, cornerRadius: r, tucked: .zero)
     }
 
     /// The same card reflected across the picture's middle (left for right).
@@ -158,11 +158,11 @@ struct Controls {
         let tucked = CGVector(dx: onLeft ? besideGap + cardWidth : -(besideGap + cardWidth), dy: 0)
         if circle {
             let c = CGPoint(x: w / 2, y: h / 2), rho = r + besideGap + cardWidth / 2
-            let s = step(rho), mid = -CGFloat.pi / 9                       // a little below the right-hand side
+            let s = buttonAngle(rho), mid = -CGFloat.pi / 9                       // a little below the right-hand side
             let angles = [mid - s, mid, mid + s]
             var centers = angles.map { CGPoint(x: c.x + rho * cos($0), y: c.y + rho * sin($0)) }
-            var card = band(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth)
-            var reachArea = band(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth + 2 * reach)
+            var card = arcBand(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth)
+            var reachArea = arcBand(center: c, rho: rho, from: angles[0], to: angles[2], width: cardWidth + 2 * reach)
             if onLeft {   // mirrored across the picture's middle
                 centers = centers.map { CGPoint(x: w - $0.x, y: $0.y) }
                 var m = CGAffineTransform(translationX: w, y: 0).scaledBy(x: -1, y: 1)
@@ -175,6 +175,6 @@ struct Controls {
         let y = max(0, min(edge, ((h - cardHeight) / 2).rounded(.down)))
         let card = CGRect(x: onLeft ? -besideGap - cardWidth : w + besideGap, y: y, width: cardWidth, height: cardHeight)
         let centers = (0..<3).map { CGPoint(x: card.midX, y: card.minY + cardPad + buttonSide / 2 + CGFloat($0) * (buttonSide + gap)) }
-        return make(p, centers: centers, cardRect: card, cornerRadius: r, tucked: tucked)
+        return rectCard(p, centers: centers, cardRect: card, cornerRadius: r, tucked: tucked)
     }
 }

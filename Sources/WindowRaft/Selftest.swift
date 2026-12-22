@@ -14,14 +14,14 @@ enum Selftest {
         if ok { passed += 1 } else { failures.append(what) }
     }
 
-    private static func near(_ a: CGFloat, _ b: CGFloat, _ tolerance: CGFloat = 0.5) -> Bool { abs(a - b) <= tolerance }
+    private static func nearlyEqual(_ a: CGFloat, _ b: CGFloat, _ tolerance: CGFloat = 0.5) -> Bool { abs(a - b) <= tolerance }
 
     static func run() -> Int32 {
         // A 1470 x 956 point screen (a 13-inch MacBook Air) with a 33-point menu bar and a hidden Dock.
         let screen = NSRect(x: 0, y: 0, width: 1470, height: 956)
         let visible = NSRect(x: 0, y: 0, width: 1470, height: 923)
         func layout(_ aspect: CGFloat = 16.0 / 9.0, _ size: Int = 30, _ shape: Shape = .rounded, _ corner: Corner = .bottomRight) -> Layout {
-            Layout.make(screenFrame: screen, visibleFrame: visible, aspect: aspect, sizePercent: size, shape: shape, corner: corner)
+            Layout.forScreen(screenFrame: screen, visibleFrame: visible, aspect: aspect, sizePercent: size, shape: shape, corner: corner)
         }
 
         // Defaults: 30% of the screen height, bottom right, 3% margin, 12% radius.
@@ -48,7 +48,7 @@ enum Selftest {
         // Never stretched: the panel keeps the window's aspect ratio, even when clamped to the screen.
         for (aspect, size) in [(16.0 / 9.0, 90), (4.0, 50), (0.5, 90), (1.0, 10), (21.0 / 9.0, 70)] as [(CGFloat, Int)] {
             let l = layout(aspect, size)
-            check(near(l.content.width / l.content.height, aspect, 0.02), "aspect \(aspect) at \(size)% kept, got \(l.content.width / l.content.height)")
+            check(nearlyEqual(l.content.width / l.content.height, aspect, 0.02), "aspect \(aspect) at \(size)% kept, got \(l.content.width / l.content.height)")
             check(l.content.minX >= 29 && l.content.maxX <= 1441 && l.content.minY >= 29 && l.content.maxY <= 894,
                   "aspect \(aspect) at \(size)% stays inside the margins, got \(l.content)")
         }
@@ -56,8 +56,8 @@ enum Selftest {
         check(tall.content.width == tall.content.height && tall.content.height <= 923 - 58, "a 90% circle fits on screen, got \(tall.content)")
 
         // The floating effect, sized from the panel.
-        check(near(d.ambientBlur, 28.7) && near(d.ambientDrop, 11.48) && d.ambientOpacity == 0.55, "ambient shadow: blur 10%, drop 4%, 55%")
-        check(near(d.contactBlur, 5.74) && near(d.contactDrop, 2.87) && d.contactOpacity == 0.35, "contact shadow: blur 2%, drop 1%, 35%")
+        check(nearlyEqual(d.ambientBlur, 28.7) && nearlyEqual(d.ambientDrop, 11.48) && d.ambientOpacity == 0.55, "ambient shadow: blur 10%, drop 4%, 55%")
+        check(nearlyEqual(d.contactBlur, 5.74) && nearlyEqual(d.contactDrop, 2.87) && d.contactOpacity == 0.35, "contact shadow: blur 2%, drop 1%, 35%")
         let small = layout(16.0 / 9.0, 10)
         check(small.ambientBlur >= 4 && small.contactBlur >= 1.5, "small panels keep the minimum blurs (4 and 1.5)")
         check(d.pad >= 3 * d.ambientBlur + d.ambientDrop, "the window leaves room for the whole shadow")
@@ -68,33 +68,33 @@ enum Selftest {
         let px = d.capturePixels(scale: 2, aspect: 16.0 / 9.0, shape: .rounded)
         check(px == CGSize(width: 1020, height: 574), "capture at the panel's pixel size, got \(px)")
         let cpx = c.capturePixels(scale: 2, aspect: 16.0 / 9.0, shape: .circle)
-        check(cpx.height == c.content.height * 2 && near(cpx.width / cpx.height, 16.0 / 9.0, 0.01), "a circle captures the whole window at the circle's height, got \(cpx)")
+        check(cpx.height == c.content.height * 2 && nearlyEqual(cpx.width / cpx.height, 16.0 / 9.0, 0.01), "a circle captures the whole window at the circle's height, got \(cpx)")
         let cpxTall = c.capturePixels(scale: 2, aspect: 0.5, shape: .circle)
         check(cpxTall.width == c.content.width * 2 && cpxTall.height == cpxTall.width * 2, "a tall window's circle captures at the circle's width, got \(cpxTall)")
 
         // Free placement: the picture goes where it was dropped, kept wholly on screen.
-        let free = Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded,
+        let free = Layout.forScreen(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded,
                                corner: .bottomRight, freeCenter: NSPoint(x: 600, y: 500))
-        check(near(free.content.midX, 600, 1) && near(free.content.midY, 500, 1), "free placement centers the picture where dropped, got \(free.content)")
-        let pushed = Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded,
+        check(nearlyEqual(free.content.midX, 600, 1) && nearlyEqual(free.content.midY, 500, 1), "free placement centers the picture where dropped, got \(free.content)")
+        let pushed = Layout.forScreen(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded,
                                  corner: .bottomRight, freeCenter: NSPoint(x: 1460, y: 950))
         check(pushed.content.maxX == 1470 && pushed.content.maxY == 923, "a drop past the top-right keeps the picture on screen, below the menu bar, got \(pushed.content)")
-        let low = Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded,
+        let low = Layout.forScreen(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded,
                               corner: .topLeft, freeCenter: NSPoint(x: -50, y: -50))
         check(low.content.minX == 0 && low.content.minY == 0, "a drop past the bottom-left keeps the picture on screen, got \(low.content)")
 
         // Zoom: the center 1/zoom of the picture, captured that much larger.
         check(Layout.zoomRect(1) == CGRect(x: 0, y: 0, width: 1, height: 1), "100% shows the whole window")
         check(Layout.zoomRect(2) == CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5), "200% shows the center half each way, got \(Layout.zoomRect(2))")
-        check(near(Layout.zoomRect(4).width, 0.25, 0.0001) && near(Layout.zoomRect(4).midX, 0.5, 0.0001), "400% shows the center quarter each way")
+        check(nearlyEqual(Layout.zoomRect(4).width, 0.25, 0.0001) && nearlyEqual(Layout.zoomRect(4).midX, 0.5, 0.0001), "400% shows the center quarter each way")
         let zpx = d.capturePixels(scale: 2, aspect: 16.0 / 9.0, shape: .rounded, zoom: 2)
         check(zpx == CGSize(width: 2040, height: 1148), "at 200% the window is captured twice as large, got \(zpx)")
 
         // Updates: version order, the macOS check, and the signature check with a throwaway key.
-        check(Updater.newer("0.2.0", than: "0.1.0") && Updater.newer("0.10.0", than: "0.9.9") && !Updater.newer("0.1.0", than: "0.1.0") && !Updater.newer("0.1", than: "0.1.0"),
+        check(Updater.isNewer("0.2.0", than: "0.1.0") && Updater.isNewer("0.10.0", than: "0.9.9") && !Updater.isNewer("0.1.0", than: "0.1.0") && !Updater.isNewer("0.1", than: "0.1.0"),
               "versions compare by number, part by part")
         let tahoe = OperatingSystemVersion(majorVersion: 26, minorVersion: 6, patchVersion: 2)
-        check(Updater.runs(minimum: "26.0", on: tahoe) && Updater.runs(minimum: nil, on: tahoe) && !Updater.runs(minimum: "27.0", on: tahoe),
+        check(Updater.macOSMeets(minimum: "26.0", on: tahoe) && Updater.macOSMeets(minimum: nil, on: tahoe) && !Updater.macOSMeets(minimum: "27.0", on: tahoe),
               "an update needing a newer macOS is recognized")
         let key = Curve25519.Signing.PrivateKey()
         let blob = Data("WindowRaft-v9.9.9.zip".utf8)
@@ -145,7 +145,7 @@ enum Selftest {
                 for aspect in [0.2, 0.3, 9.0 / 16.0, 1, 16.0 / 9.0, 2.5, 5] as [CGFloat] {
                     for size in Settings.sizeChoices {
                         for corner in Corner.allCases {
-                            let l = Layout.make(screenFrame: sf, visibleFrame: vf, aspect: aspect, sizePercent: size, shape: shape, corner: corner)
+                            let l = Layout.forScreen(screenFrame: sf, visibleFrame: vf, aspect: aspect, sizePercent: size, shape: shape, corner: corner)
                             let w = l.content.width, h = l.content.height, k = l.controls
                             let R = min(l.radius, w / 2, h / 2)
                             let isCircle = shape == .circle
@@ -218,9 +218,9 @@ enum Selftest {
         }
         check(cardOK, "the button card is placed inside or beside every picture as designed\(cardWhy.isEmpty ? "" : ", not at " + cardWhy)")
         let sf956 = NSRect(x: 0, y: 0, width: 1470, height: 956), vf956 = NSRect(x: 0, y: 0, width: 1470, height: 923)
-        func air(_ size: Int, _ shape: Shape = .rounded, _ aspect: CGFloat = 16.0 / 9.0, _ corner: Corner = .bottomRight, _ center: NSPoint? = nil,
+        func airLayout(_ size: Int, _ shape: Shape = .rounded, _ aspect: CGFloat = 16.0 / 9.0, _ corner: Corner = .bottomRight, _ center: NSPoint? = nil,
                  _ onLeft: Bool? = nil, _ onTop: Bool? = nil) -> Layout {
-            Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: aspect, sizePercent: size, shape: shape, corner: corner, freeCenter: center,
+            Layout.forScreen(screenFrame: sf956, visibleFrame: vf956, aspect: aspect, sizePercent: size, shape: shape, corner: corner, freeCenter: center,
                         cardOnLeft: onLeft, cardOnTop: onTop)
         }
         func makeViewForNote(_ l: Layout) -> PiPView {
@@ -230,65 +230,65 @@ enum Selftest {
             v.apply(l, shape: .rounded, scale: 2)
             return v
         }
-        check(air(20).controls.beside && air(25).controls.beside && !air(30).controls.beside && air(25, .circle).controls.beside && !air(30, .circle).controls.beside
-              && air(10).content.height == 100,
+        check(airLayout(20).controls.beside && airLayout(25).controls.beside && !airLayout(30).controls.beside && airLayout(25, .circle).controls.beside && !airLayout(30, .circle).controls.beside
+              && airLayout(10).content.height == 100,
               "on a 13-inch MacBook Air, the card is beside the picture up to 25% (239 points) and inside from 30% (287); 10% is the 100-point minimum")
 // The card's side: the side nearer the screen's edge, with room made for a card beside the picture,
         // kept until a dragged picture's center is a quarter of the way past the middle toward the other edge.
-        let br = air(20), blc = air(20, .rounded, 16.0 / 9.0, .bottomLeft), tlc = air(20, .circle, 16.0 / 9.0, .topLeft)
+        let br = airLayout(20), blc = airLayout(20, .rounded, 16.0 / 9.0, .bottomLeft), tlc = airLayout(20, .circle, 16.0 / 9.0, .topLeft)
         check(br.controls.placement == .right && blc.controls.placement == .left && tlc.controls.placement == .left
-              && [br, blc, tlc, air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1460, y: 400)), air(10, .circle, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 0)),
-                  air(25, .rounded, 6, .bottomLeft), air(25, .rounded, 6, .bottomLeft, NSPoint(x: 0, y: 400))].allSatisfy { l in
+              && [br, blc, tlc, airLayout(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1460, y: 400)), airLayout(10, .circle, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 0)),
+                  airLayout(25, .rounded, 6, .bottomLeft), airLayout(25, .rounded, 6, .bottomLeft, NSPoint(x: 0, y: 400))].allSatisfy { l in
                       vf956.contains(l.controls.reachArea.boundingBoxOfPath.offsetBy(dx: l.content.minX, dy: l.content.minY)) && l.content.minX == l.content.minX.rounded()
                   }
-              && air(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 400)).controls.placement == .left
-              && !air(25, .rounded, 6, .bottomLeft).controls.beside,
+              && airLayout(20, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 700, y: 400)).controls.placement == .left
+              && !airLayout(25, .rounded, 6, .bottomLeft).controls.beside,
               "beside a small picture the card slides out on the side nearer the screen's edge, with room kept for it on screen (a picture too wide for that has it inside)")
-        check(Controls.side(current: false, centerX: 600, area: vf956) == false && Controls.side(current: false, centerX: 550, area: vf956) == true
-              && Controls.side(current: true, centerX: 870, area: vf956) == true && Controls.side(current: true, centerX: 920, area: vf956) == false
-              && Controls.side(current: nil, centerX: 700, area: vf956) == true && Controls.side(current: nil, centerX: 800, area: vf956) == false
-              && Controls.top(current: false, centerY: 520, area: vf956) == false && Controls.top(current: false, centerY: 580, area: vf956) == true
-              && Controls.top(current: true, centerY: 400, area: vf956) == true && Controls.top(current: true, centerY: 340, area: vf956) == false
-              && Controls.top(current: nil, centerY: 470, area: vf956) == true,
+        check(Controls.cardOnLeft(current: false, centerX: 600, area: vf956) == false && Controls.cardOnLeft(current: false, centerX: 550, area: vf956) == true
+              && Controls.cardOnLeft(current: true, centerX: 870, area: vf956) == true && Controls.cardOnLeft(current: true, centerX: 920, area: vf956) == false
+              && Controls.cardOnLeft(current: nil, centerX: 700, area: vf956) == true && Controls.cardOnLeft(current: nil, centerX: 800, area: vf956) == false
+              && Controls.cardOnTop(current: false, centerY: 520, area: vf956) == false && Controls.cardOnTop(current: false, centerY: 580, area: vf956) == true
+              && Controls.cardOnTop(current: true, centerY: 400, area: vf956) == true && Controls.cardOnTop(current: true, centerY: 340, area: vf956) == false
+              && Controls.cardOnTop(current: nil, centerY: 470, area: vf956) == true,
               "a dragged card changes side or end only once the picture's center is a quarter of the way past the middle")
         // a card in a top corner: the note moves to the bottom; the buttons keep plus above minus; plus in a
         // top corner keeps its button under the pointer
-        let topCard = air(30, .rounded, 16.0 / 9.0, .topRight), topView = makeViewForNote(topCard)
+        let topCard = airLayout(30, .rounded, 16.0 / 9.0, .topRight), topView = makeViewForNote(topCard)
         let tb = topCard.controls
         check(tb.top && (tb.centers[.larger]?.y ?? 0) > (tb.centers[.smaller]?.y ?? 0) && (tb.centers[.smaller]?.y ?? 0) > (tb.centers[.pin]?.y ?? 0)
               && (tb.centers[.pin]?.y ?? 0) > topCard.content.height / 2
-              && topView.noteFrame.maxY < topCard.content.height / 2 && makeViewForNote(air(30)).noteFrame.minY > air(30).content.height / 2,
+              && topView.noteFrame.maxY < topCard.content.height / 2 && makeViewForNote(airLayout(30)).noteFrame.minY > airLayout(30).content.height / 2,
               "in a top corner the card is at the picture's top, plus above minus, and the sharing note moves to the bottom")
         do {
-            let before = air(30, .rounded, 16.0 / 9.0, .topLeft, nil, true)
+            let before = airLayout(30, .rounded, 16.0 / 9.0, .topLeft, nil, true)
             let c0 = before.controls.centers[.larger] ?? .zero
             let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
             let center = Layout.anchoredCenter(anchor: anchor, control: .larger, start: NSPoint(x: before.content.midX, y: before.content.midY)) {
-                Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: 16.0 / 9.0, sizePercent: 35, shape: .rounded, corner: .topLeft, freeCenter: $0,
+                Layout.forScreen(screenFrame: sf956, visibleFrame: vf956, aspect: 16.0 / 9.0, sizePercent: 35, shape: .rounded, corner: .topLeft, freeCenter: $0,
                             cardOnLeft: true, cardOnTop: true)
             }
-            let after = Layout.make(screenFrame: sf956, visibleFrame: vf956, aspect: 16.0 / 9.0, sizePercent: 35, shape: .rounded, corner: .topLeft,
+            let after = Layout.forScreen(screenFrame: sf956, visibleFrame: vf956, aspect: 16.0 / 9.0, sizePercent: 35, shape: .rounded, corner: .topLeft,
                                     freeCenter: center, cardOnLeft: true, cardOnTop: true)
             let c1 = after.controls.centers[.larger] ?? .zero
             check(hypot(after.content.minX + c1.x - anchor.x, after.content.minY + c1.y - anchor.y) <= 1,
                   "plus in a top corner keeps its button under the pointer")
         }
         let mid = NSRect(x: 600, y: 300, width: 191 * 16 / 9, height: 191)
-        let asRight = Layout.build(content: mid, shape: .rounded, cardOnLeft: false), asLeft = Layout.build(content: mid, shape: .rounded, cardOnLeft: true)
+        let asRight = Layout.forPicture(content: mid, shape: .rounded, cardOnLeft: false), asLeft = Layout.forPicture(content: mid, shape: .rounded, cardOnLeft: true)
         check(asRight.content == mid && asLeft.content == mid && asRight.controls.placement == .right && asLeft.controls.placement == .left
               && asLeft.window.contains(asLeft.controls.reachArea.boundingBoxOfPath.offsetBy(dx: mid.minX, dy: mid.minY)),
               "when the card changes side under a dragged picture, the picture stays put and the window takes in the card")
-        check(air(30).controls.placement == .insideRight && air(30, .rounded, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
-              && air(30, .rounded, 16.0 / 9.0, .topLeft).controls.placement == .insideLeft && air(30, .circle, 16.0 / 9.0, .topRight).controls.placement == .insideRight
-              && air(30, .circle, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
-              && air(40, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 500, y: 400)).controls.placement == .insideLeft
-              && air(40, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1000, y: 400)).controls.placement == .insideRight,
+        check(airLayout(30).controls.placement == .insideRight && airLayout(30, .rounded, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
+              && airLayout(30, .rounded, 16.0 / 9.0, .topLeft).controls.placement == .insideLeft && airLayout(30, .circle, 16.0 / 9.0, .topRight).controls.placement == .insideRight
+              && airLayout(30, .circle, 16.0 / 9.0, .bottomLeft).controls.placement == .insideLeft
+              && airLayout(40, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 500, y: 400)).controls.placement == .insideLeft
+              && airLayout(40, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1000, y: 400)).controls.placement == .insideRight,
               "inside the picture, the card sits on the side nearer the screen's edge")
 
         // Size steps that change nothing are skipped, and the buttons say so.
-        let wideH: (Int) -> CGFloat = { Layout.make(screenFrame: NSRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 949),
+        let wideH: (Int) -> CGFloat = { Layout.forScreen(screenFrame: NSRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 949),
                                                     aspect: 3, sizePercent: $0, shape: .rounded, corner: .bottomRight).content.height }
-        let airH: (Int) -> CGFloat = { air($0).content.height }
+        let airH: (Int) -> CGFloat = { airLayout($0).content.height }
         check(Settings.effectiveStep(from: 50, step: 1, height: wideH) == nil && Settings.effectiveStep(from: 40, step: 1, height: wideH) == 45
               && Settings.effectiveStep(from: 15, step: -1, height: airH) == 10 && Settings.effectiveStep(from: 10, step: -1, height: airH) == nil
               && Settings.effectiveStep(from: 30, step: 1, height: airH) == 35,
@@ -306,12 +306,12 @@ enum Selftest {
                 for size in Settings.sizeChoices {
                     for (control, step) in [(PictureControl.larger, 1), (.smaller, -1)] {
                         guard let next = Settings.nextSize(from: size, step: step) else { continue }
-                        let before = air(size, shape, 16.0 / 9.0, corner, nil, corner.isLeft, corner.isTop)
+                        let before = airLayout(size, shape, 16.0 / 9.0, corner, nil, corner.isLeft, corner.isTop)
                         guard let c0 = before.controls.centers[control] else { anchorOK = false; continue }
                         let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
                         let start = NSPoint(x: before.content.midX, y: before.content.midY)
-                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { air(next, shape, 16.0 / 9.0, corner, $0, corner.isLeft, corner.isTop) }
-                        let after = air(next, shape, 16.0 / 9.0, corner, center, corner.isLeft, corner.isTop)
+                        let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { airLayout(next, shape, 16.0 / 9.0, corner, $0, corner.isLeft, corner.isTop) }
+                        let after = airLayout(next, shape, 16.0 / 9.0, corner, center, corner.isLeft, corner.isTop)
                         if before.controls.placement != after.controls.placement
                             && !(before.controls.beside != after.controls.beside) { anchorOK = false; anchorWhy = "\(shape) \(corner) \(size)%: the card changed side while resizing" }
                         guard let c1 = after.controls.centers[control] else { anchorOK = false; continue }
@@ -328,13 +328,13 @@ enum Selftest {
         check(anchorOK, "a size step keeps the clicked button under the pointer\(anchorWhy.isEmpty ? "" : ", not at " + anchorWhy)")
         // near the screen's edge, where the picture first lands clamped, the correction still puts the button right
         do {
-            let before = air(15, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1350, y: 100))
+            let before = airLayout(15, .rounded, 16.0 / 9.0, .bottomRight, NSPoint(x: 1350, y: 100))
             let c0 = before.controls.centers[.smaller] ?? .zero
             let anchor = NSPoint(x: before.content.minX + c0.x, y: before.content.minY + c0.y)
             let center = Layout.anchoredCenter(anchor: anchor, control: .smaller, start: NSPoint(x: before.content.midX, y: before.content.midY)) {
-                air(10, .rounded, 16.0 / 9.0, .bottomRight, $0)
+                airLayout(10, .rounded, 16.0 / 9.0, .bottomRight, $0)
             }
-            let after = air(10, .rounded, 16.0 / 9.0, .bottomRight, center)
+            let after = airLayout(10, .rounded, 16.0 / 9.0, .bottomRight, center)
             let c1 = after.controls.centers[.smaller] ?? .zero
             check(hypot(after.content.minX + c1.x - anchor.x, after.content.minY + c1.y - anchor.y) <= 1,
                   "a size step near the screen's edge still ends with the button under the pointer")
@@ -347,7 +347,7 @@ enum Selftest {
         let monitor = DisplayArea(frame: NSRect(x: -850, y: 956, width: 2560, height: 1440), visibleFrame: NSRect(x: -850, y: 956, width: 2560, height: 1440))
         let pair = [laptop, monitor]
         func onLaptop(_ center: NSPoint) -> Layout {
-            Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 70, shape: .rounded, corner: .topLeft, freeCenter: center)
+            Layout.forScreen(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 70, shape: .rounded, corner: .topLeft, freeCenter: center)
         }
         let high = onLaptop(NSPoint(x: 735, y: 700))
         let up = [monitor.frame]
@@ -356,16 +356,16 @@ enum Selftest {
               && cut.window.minX == high.window.minX && cut.window.minY == high.window.minY && cut.window.maxX == high.window.maxX
               && cut.content == high.content && cut.contentOrigin == CGPoint(x: high.content.minX - cut.window.minX, y: high.content.minY - cut.window.minY),
               "a window reaching onto another display is cut at that edge only, the picture keeping its place, got \(cut.window)")
-        let nudged = Layout.build(content: high.content.offsetBy(dx: 0.3, dy: 0.7), shape: .rounded, cardOnLeft: true).clipped(home: screen, others: up)
+        let nudged = Layout.forPicture(content: high.content.offsetBy(dx: 0.3, dy: 0.7), shape: .rounded, cardOnLeft: true).clipped(home: screen, others: up)
         check(nudged.window == nudged.window.integral && nudged.window.maxY == screen.maxY && !nudged.window.intersects(monitor.frame),
               "a cut window is on whole points, its cut edge exactly on the display's edge, got \(nudged.window)")
         let corner = layout()
         check(!screen.contains(corner.window) && corner.clipped(home: screen, others: []).window == corner.window
               && corner.clipped(home: screen, others: up).window == corner.window,
               "an edge with no display beyond keeps the window's shadow room (a corner picture's window, so it can slide into its corner)")
-        let tidy = Layout.make(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded, corner: .topLeft, freeCenter: NSPoint(x: 735, y: 460))
+        let tidy = Layout.forScreen(screenFrame: screen, visibleFrame: visible, aspect: 16.0 / 9.0, sizePercent: 30, shape: .rounded, corner: .topLeft, freeCenter: NSPoint(x: 735, y: 460))
         check(tidy.clipped(home: screen, others: up).window == tidy.window, "a window wholly on its display is left as it is")
-        let halfway = Layout.build(content: tidy.content.offsetBy(dx: 0.5, dy: 0.5), shape: .rounded, cardOnLeft: true)
+        let halfway = Layout.forPicture(content: tidy.content.offsetBy(dx: 0.5, dy: 0.5), shape: .rounded, cardOnLeft: true)
         check(halfway.clipped(home: screen, others: up).window == halfway.window,
               "a window off whole points that needs no cut is left exactly as it is (so a drop can slide into its corner)")
         func place(_ content: NSRect, _ pointer: NSPoint, home: Int = 0, left: Bool = true, top: Bool = true, in displays: [DisplayArea] = pair, size: Int = 70) -> DragPlacement.Result {
@@ -382,14 +382,14 @@ enum Selftest {
         let grab = NSRect(x: pointer.x - past.width / 2, y: pointer.y - past.height / 10, width: past.width, height: past.height)
         let moved = place(grab, pointer)
         let m = moved.layout.content
-        check(moved.home == 1 && moved.switched && m.height == 1008 && near((pointer.x - m.minX) / m.width, 0.5, 0.01)
+        check(moved.home == 1 && moved.switched && m.height == 1008 && nearlyEqual((pointer.x - m.minX) / m.width, 0.5, 0.01)
               && monitor.visibleFrame.contains(m) && m.minY - pointer.y < 50 && !moved.layout.window.intersects(screen),
               "when the pointer crosses onto another display the picture moves wholly onto it at its size there (70% of 1440, 1008), the pointer's place across it kept and the picture just past the edge, its window off the first display, got \(m) in \(moved.layout.window)")
         // at 30% the picture fits with room around it, so the pointer's place across it is kept off center too
         let small30 = NSRect(x: 300, y: 700, width: 510, height: 287)
         let grip = NSPoint(x: small30.minX + small30.width / 4, y: 960)
         let quarter = place(small30.offsetBy(dx: 0, dy: grip.y - 700 - 28.7), grip, size: 30).layout.content
-        check(quarter.height == 432 && near((grip.x - quarter.minX) / quarter.width, 0.25, 0.01),
+        check(quarter.height == 432 && nearlyEqual((grip.x - quarter.minX) / quarter.width, 0.25, 0.01),
               "held a quarter of the way across, the picture is still held there on the new display at its size there (30% of 1440, 432), got \(quarter)")
         let homeAgain = place(m, NSPoint(x: m.midX, y: 900), home: 1)
         check(homeAgain.home == 0 && homeAgain.switched && homeAgain.layout.content.height == 669 && screen.contains(homeAgain.layout.content)
@@ -454,7 +454,7 @@ enum Selftest {
             v.apply(l, shape: .rounded, scale: 2)
             return v
         }
-        func at(_ v: PiPView, _ c: PictureControl) -> NSPoint { let f = v.controlFrame(c) ?? .zero; return NSPoint(x: f.midX, y: f.midY) }
+        func buttonCenter(_ v: PiPView, _ c: PictureControl) -> NSPoint { let f = v.controlFrame(c) ?? .zero; return NSPoint(x: f.midX, y: f.midY) }
         func click(_ v: PiPView, _ down: NSPoint, _ up: NSPoint) {
             for (type, p) in [(NSEvent.EventType.leftMouseDown, down), (.leftMouseUp, up)] {
                 if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: 0,
@@ -463,7 +463,7 @@ enum Selftest {
                 }
             }
         }
-        let big = air(30)
+        let big = airLayout(30)
         let view = makeView(big)
         let all = PictureControl.allCases
         check(all.allSatisfy { view.button($0)?.iconDrawn == true && view.button($0)?.hasEdges == true },
@@ -477,7 +477,7 @@ enum Selftest {
         let restInside = view.buttonsShowing && !view.cardShowing
         view.pointerMoved(to: middle)
         let inInside = view.cardShowing && view.pointerOnPicture && view.noteShowing
-        view.pointerMoved(to: at(view, .smaller))
+        view.pointerMoved(to: buttonCenter(view, .smaller))
         let lit = view.button(.smaller).map { $0.bright && $0.fill == PictureButton.brightFill && $0.iconOpacity == 1 && $0.hasEdges } ?? false
         let othersDark = !(view.button(.pin)?.bright ?? true) && !(view.button(.larger)?.bright ?? true)
         view.pointerMoved(to: middle)
@@ -491,25 +491,25 @@ enum Selftest {
         view.onToggleSnap = { toggles += 1 }
         view.onSizeStep = { step, _, anchor in steps.append(step); anchors.append(anchor) }
         view.pointerMoved(to: middle)
-        click(view, at(view, .pin), at(view, .pin))
-        click(view, at(view, .larger), at(view, .larger))
-        click(view, at(view, .smaller), at(view, .smaller))
-        check(toggles == 1 && steps == [1, -1] && anchors.last == at(view, .smaller),
+        click(view, buttonCenter(view, .pin), buttonCenter(view, .pin))
+        click(view, buttonCenter(view, .larger), buttonCenter(view, .larger))
+        click(view, buttonCenter(view, .smaller), buttonCenter(view, .smaller))
+        check(toggles == 1 && steps == [1, -1] && anchors.last == buttonCenter(view, .smaller),
               "the pin button switches Snap to Corners, larger steps up and smaller down, each with its own center; got \(toggles) switches and steps \(steps)")
         click(view, middle, middle)
-        click(view, at(view, .pin), middle)
-        click(view, middle, at(view, .pin))
-        click(view, at(view, .pin), at(view, .larger))
+        click(view, buttonCenter(view, .pin), middle)
+        click(view, middle, buttonCenter(view, .pin))
+        click(view, buttonCenter(view, .pin), buttonCenter(view, .larger))
         check(toggles == 1 && steps == [1, -1], "a click elsewhere, or pressed on one button and released off it, does nothing")
         check(PiPView.clicked(pressed: .larger, moved: false, released: .larger) == .larger
               && PiPView.clicked(pressed: .larger, moved: true, released: .larger) == nil,
               "a drag that starts on a button moves the picture instead of clicking it")
-        view.pointerMoved(to: at(view, .larger))
+        view.pointerMoved(to: buttonCenter(view, .larger))
         let wasBright = view.button(.larger)?.bright == true
         view.canGrow = false
         let clearedOnDisable = view.button(.larger)?.bright == false
-        view.pointerMoved(to: at(view, .larger))
-        click(view, at(view, .larger), at(view, .larger))
+        view.pointerMoved(to: buttonCenter(view, .larger))
+        click(view, buttonCenter(view, .larger), buttonCenter(view, .larger))
         let dimmed = view.button(.larger).map { $0.iconOpacity == PictureButton.dimIcon && !$0.bright } ?? false
         view.canGrow = true
         view.canShrink = false
@@ -517,12 +517,12 @@ enum Selftest {
         view.canShrink = true
         check(steps == [1, -1] && dimmed && shrinkDim && wasBright && clearedOnDisable, "a button that can't change the size is dimmed, doesn't brighten, and does nothing")
 
-        let smallLayout = air(20)
+        let smallLayout = airLayout(20)
         let side = makeView(smallLayout)
         side.pointerMoved(to: nil)
         let restBeside = !side.buttonsShowing && side.cardTucked && side.cardLayeredRight
-        let tuckedClick = side.control(at: at(side, .pin)) == nil
-        side.pointerMoved(to: at(side, .pin))     // the card's place, beside the picture
+        let tuckedClick = side.control(at: buttonCenter(side, .pin)) == nil
+        side.pointerMoved(to: buttonCenter(side, .pin))     // the card's place, beside the picture
         let outBeside = side.buttonsShowing && side.cardShowing && side.button(.pin)?.bright == true && side.pointerOnPicture && !side.cardTucked
         side.pointerMoved(to: NSPoint(x: -500, y: -500))
         check(smallLayout.controls.beside && restBeside && tuckedClick && outBeside && !side.buttonsShowing,
@@ -563,7 +563,7 @@ enum Selftest {
         do {
             var events: [String] = [], report: (() -> Void)?
             let panel = PiPPanel(pointerWatch: PointerWatch(install: { report = $0; events.append("on"); return [0] }, remove: { _ in events.append("off") }))
-            let l = air(30)
+            let l = airLayout(30)
             panel.pipView.apply(l, shape: .rounded, scale: 2)
             panel.alphaValue = 0
             panel.ignoresMouseEvents = true

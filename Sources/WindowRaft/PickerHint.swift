@@ -28,7 +28,7 @@ final class PickerHint {
         // only for a window on screen now (not minimized or on another Space), where it is now
         if let current, let main = NSScreen.screens.first, let bounds = Self.onScreenBounds(of: current.id),
            bounds.width > 0, bounds.height > 0 {
-            showCurrent(Self.appKitFrame(bounds, mainHeight: main.frame.height), over: current.id)
+            showFloatingNotice(Self.appKitFrame(bounds, mainHeight: main.frame.height), over: current.id)
         }
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -66,7 +66,7 @@ final class PickerHint {
         timeout = Timer.scheduledTimer(withTimeInterval: 120, repeats: false) { [weak self] _ in self?.hide() }
     }
 
-    private func showCurrent(_ frame: NSRect, over window: CGWindowID) {
+    private func showFloatingNotice(_ frame: NSRect, over window: CGWindowID) {
         let p = Self.overlayPanel(frame)
         p.level = .normal   // in the ordinary stack just over the window, so windows in front of it cover it too
         let dim = NSView(frame: NSRect(origin: .zero, size: frame.size))
@@ -122,10 +122,10 @@ final class PickerHint {
         // done, and again 0.3 s later, when the windows have settled.
         let recheck: (Notification) -> Void = { [weak self, weak p] _ in
             guard let p else { return }
-            Self.keep(p, over: window)
+            Self.putBack(p, over: window)
             self?.settle?.invalidate()
             self?.settle = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak p] _ in
-                if let p { Self.keep(p, over: window) }
+                if let p { Self.putBack(p, over: window) }
             }
         }
         let ws = NSWorkspace.shared.notificationCenter
@@ -135,7 +135,7 @@ final class PickerHint {
 
     /// Puts the notice back just over its window, where it is now, or out of sight while the window
     /// is off screen; changes only what is out of place.
-    private static func keep(_ p: NSPanel, over window: CGWindowID) {
+    private static func putBack(_ p: NSPanel, over window: CGWindowID) {
         guard let main = NSScreen.screens.first else { return }
         guard let bounds = onScreenBounds(of: window) else { if p.isVisible { p.orderOut(nil) }; return }
         let f = appKitFrame(bounds, mainHeight: main.frame.height)

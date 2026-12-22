@@ -91,7 +91,7 @@ final class FrontWatch {
     /// window list, passing over that app's fully transparent windows and its small windows wholly
     /// on `id`.
     static func isFront(_ id: CGWindowID, owner pid: pid_t, in list: [[String: Any]]) -> Bool {
-        func number(_ e: [String: Any]) -> CGWindowID? { (e[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+        func windowNumber(_ e: [String: Any]) -> CGWindowID? { (e[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
         func bounds(_ e: [String: Any]) -> CGRect? {
             (e[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
         }
@@ -100,9 +100,9 @@ final class FrontWatch {
                 && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
                 && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0
         }
-        let area = own.first { number($0) == id }.flatMap(bounds)
+        let area = own.first { windowNumber($0) == id }.flatMap(bounds)
         for e in own {
-            if number(e) == id { return true }
+            if windowNumber(e) == id { return true }
             if let area, let b = bounds(e), area.contains(b), b.width <= smallOnWindow, b.height <= smallOnWindow { continue }
             return false
         }

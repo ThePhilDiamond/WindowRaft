@@ -45,7 +45,7 @@ final class PiPPanel: NSPanel {
     /// transparent room for the shadow, about a third of the picture's height, so that rule
     /// kept the picture itself well below the top of the screen, both when dragged and in
     /// the top corners. Window Raft places the picture itself, clear of the menu bar
-    /// (Layout.make), so the window is left where it is put.
+    /// (Layout.forScreen), so the window is left where it is put.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
@@ -264,7 +264,7 @@ final class PiPView: NSView {
         CATransaction.setDisableActions(true)
         let w = L.content.width, h = L.content.height
         let isCircle = abs(w - h) < 1 && L.radius >= h / 2 - 0.5
-        func measure(_ str: String, _ s: CGFloat) -> NSAttributedString {
+        func styledText(_ str: String, _ s: CGFloat) -> NSAttributedString {
             NSAttributedString(string: str, attributes: [
                 .font: NSFont.systemFont(ofSize: s, weight: .semibold),
                 .foregroundColor: NSColor.white.withAlphaComponent(0.95)])
@@ -272,13 +272,13 @@ final class PiPView: NSView {
         let room = isCircle ? w * 0.72 : w * 0.9
         // readable first: the longest wording that fits at 11 points, then smaller type, down to 9
         var size: CGFloat = 11
-        var text = measure(noteStrings.last ?? "", size)
+        var text = styledText(noteStrings.last ?? "", size)
         search: for s in stride(from: CGFloat(11), through: 9, by: -1) {
             for str in noteStrings {
-                let t = measure(str, s)
+                let t = styledText(str, s)
                 if t.size().width + s * 1.6 <= room { size = s; text = t; break search }
             }
-            size = s; text = measure(noteStrings.last ?? "", s)
+            size = s; text = styledText(noteStrings.last ?? "", s)
         }
         let pillW = min(room, (text.size().width + size * 1.6).rounded(.up))
         let pillH = (size * 1.8).rounded(.up)
@@ -316,7 +316,7 @@ final class PiPView: NSView {
         return pressed
     }
 
-    private func act(_ c: PictureControl) {
+    private func clickButton(_ c: PictureControl) {
         guard buttons[c]?.enabled == true else { return }
         switch c {
         case .pin: onToggleSnap?()
@@ -435,7 +435,7 @@ final class PiPView: NSView {
         CATransaction.commit()
     }
 
-    func clear() {
+    func clearPicture() {
         video.contents = nil
     }
 
@@ -493,7 +493,7 @@ final class PiPView: NSView {
         pressedControl = nil
         let released = control(at: convert(event.locationInWindow, from: nil))
         if let c = Self.clicked(pressed: pressed, moved: moved, released: released) {
-            act(c)
+            clickButton(c)
             return
         }
         guard wasDragging, let p = pictureOnScreen else { return }
