@@ -51,7 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         panel.pipView.onToggleSnap = { [weak self] in self?.toggleSnapToCorners() }
         panel.pipView.onSizeStep = { [weak self] step, control, anchor in self?.stepSize(step, control: control, anchor: anchor) }
         // settled after the current layout finishes, and only if the pointer is still away
-        panel.pipView.onPointerLeft = { [weak self] in DispatchQueue.main.async { self?.settleHeld() } }
+        panel.pipView.onPointerLeft = { [weak self] in DispatchQueue.main.async { self?.settleIntoCorner() } }
         panel.acceptsMouseMovedEvents = true
         applySharing()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
@@ -85,17 +85,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        fill(menu)
+        fillMenu(menu)
     }
 
     private func makeMenu() -> NSMenu {
         let menu = AppController.newMenu()
-        fill(menu)
+        fillMenu(menu)
         return menu
     }
 
     /// The menu bar menu and the picture's right-click menu. Their items are enabled or greyed out
-    /// as `fill` sets them: left to macOS, any item whose target answers its action is enabled, so
+    /// as `fillMenu` sets them: left to macOS, any item whose target answers its action is enabled, so
     /// Stop Floating and Checking for Updates… could be chosen while greyed out.
     static func newMenu() -> NSMenu {
         let menu = NSMenu()
@@ -103,13 +103,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         return menu
     }
 
-    private func fill(_ menu: NSMenu) {
+    private func fillMenu(_ menu: NSMenu) {
         if case .available(let v) = Updater.shared.phase {
-            menu.addItem(item("Install Window Raft \(v)…", #selector(installUpdate)))
-            menu.addItem(item("What's New in \(v)", #selector(openReleasePage)))
+            menu.addItem(menuItem("Install Window Raft \(v)…", #selector(installUpdate)))
+            menu.addItem(menuItem("What's New in \(v)", #selector(openReleasePage)))
             menu.addItem(.separator())
         }
-        menu.addItem(item(capture.isRunning ? "Switch Window…" : "Pick a Window…", #selector(pickWindow)))
+        menu.addItem(menuItem(capture.isRunning ? "Switch Window…" : "Pick a Window…", #selector(pickWindow)))
         menu.addItem(AppController.stopItem(floating: capture.isRunning, target: self))
         if !capture.isRunning, let lastStop {
             let note = NSMenuItem(title: lastStop, action: nil, keyEquivalent: "")
@@ -118,13 +118,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         }
         menu.addItem(.separator())
 
-        let snap = item("Snap to Corners", #selector(toggleSnapToCorners))
+        let snap = menuItem("Snap to Corners", #selector(toggleSnapToCorners))
         snap.state = settings.placement == .corners ? .on : .off
         menu.addItem(snap)
 
         let sizes = NSMenu()
         for p in Settings.sizeChoices {
-            let i = item("\(p)%\(p == 30 ? " (default)" : "")", #selector(setSize(_:)))
+            let i = menuItem("\(p)%\(p == 30 ? " (default)" : "")", #selector(setSize(_:)))
             i.tag = p
             i.state = settings.sizePercent == p ? .on : .off
             sizes.addItem(i)
@@ -134,14 +134,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         let zooms = NSMenu()
         let zoom = settings.zoomPercent
         for z in Settings.zoomChoices {
-            let i = item(z == 100 ? "100% (Whole Window)" : "\(z)%", #selector(setZoom(_:)))
+            let i = menuItem(z == 100 ? "100% (Whole Window)" : "\(z)%", #selector(setZoom(_:)))
             i.tag = z
             i.state = zoom == z ? .on : .off
             zooms.addItem(i)
         }
         if !Settings.zoomChoices.contains(zoom) {
             // set by scrolling or pinching: shown, ticked, so the menu says where it is
-            let i = item("\(zoom)%", #selector(setZoom(_:)))
+            let i = menuItem("\(zoom)%", #selector(setZoom(_:)))
             i.tag = zoom
             i.state = .on
             zooms.addItem(.separator())
@@ -155,7 +155,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
 
         let shapes = NSMenu()
         for s in Shape.allCases {
-            let i = item(s.title, #selector(setShape(_:)))
+            let i = menuItem(s.title, #selector(setShape(_:)))
             i.representedObject = s.rawValue
             i.state = settings.shape == s ? .on : .off
             shapes.addItem(i)
@@ -163,10 +163,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         menu.addItem(submenu("Shape", shapes))
 
         menu.addItem(.separator())
-        let hide = item("Hide from Screen Sharing", #selector(toggleHideFromSharing))
+        let hide = menuItem("Hide from Screen Sharing", #selector(toggleHideFromSharing))
         hide.state = settings.hideFromSharing ? .on : .off
         menu.addItem(hide)
-        let note = item("Show Sharing Note on Picture", #selector(toggleShareNote))
+        let note = menuItem("Show Sharing Note on Picture", #selector(toggleShareNote))
         note.state = settings.showShareNote ? .on : .off
         menu.addItem(note)
 
@@ -179,10 +179,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         var checkTitle = checking ? "Checking for Updates…" : "Check for Updates…"
         // an update found but not installed (Later) stays on this item, which opens its offer again
         if case .available(let v) = Updater.shared.phase { checkTitle = "Update Available: Window Raft \(v)…" }
-        let check = item(checkTitle, #selector(checkForUpdates))
+        let check = menuItem(checkTitle, #selector(checkForUpdates))
         check.isEnabled = !checking
         menu.addItem(check)
-        let auto = item("Check for Updates Automatically", #selector(toggleAutomaticUpdates))
+        let auto = menuItem("Check for Updates Automatically", #selector(toggleAutomaticUpdates))
         auto.state = Updater.shared.automatic ? .on : .off
         menu.addItem(auto)
         menu.addItem(NSMenuItem(title: "Quit Window Raft", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -196,7 +196,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         return i
     }
 
-    private func item(_ title: String, _ action: Selector) -> NSMenuItem {
+    private func menuItem(_ title: String, _ action: Selector) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
         i.target = self
         return i
@@ -209,8 +209,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     }
 
     @objc private func pickWindow() {
-        hint.show(current: capture.floatingWindow())   // before pick() stops the floating window
-        capture.pick()
+        hint.show(current: capture.floatingWindow())   // before showPicker() stops the floating window
+        capture.showPicker()
     }
     @objc func stopPiP() { capture.stop() }
 
@@ -244,8 +244,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
             await Updater.shared.check(quiet: false)
             switch Updater.shared.phase {
             case .available(let v): offerUpdate(v)
-            case .upToDate: say("Window Raft is up to date", "You have the latest version, \(Updater.currentVersion).")
-            case .failed(let why): say("Couldn't check for updates", why)
+            case .upToDate: showAlert("Window Raft is up to date", "You have the latest version, \(Updater.currentVersion).")
+            case .failed(let why): showAlert("Couldn't check for updates", why)
             default: break
             }
             Updater.shared.acknowledge()
@@ -261,7 +261,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
             await Updater.shared.install()
             // reached only if it didn't install (on success Window Raft reopens as the new version)
             if case .failed(let why) = Updater.shared.phase {
-                say("The update wasn't installed", why)
+                showAlert("The update wasn't installed", why)
                 Updater.shared.acknowledge()
             }
         }
@@ -334,7 +334,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         return scroll
     }
 
-    private func say(_ title: String, _ text: String) {
+    private func showAlert(_ title: String, _ text: String) {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = title
@@ -397,7 +397,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         settings.sizePercent = next
         let screen = self.screen
         let center = Layout.anchoredCenter(anchor: anchor, control: control, start: start) { c in
-            Layout.make(screen: screen, aspect: aspect, sizePercent: next, shape: settings.shape, corner: settings.corner, freeCenter: c,
+            Layout.forScreen(screen: screen, aspect: aspect, sizePercent: next, shape: settings.shape, corner: settings.corner, freeCenter: c,
                         cardOnLeft: cardSide(on: screen).left, cardOnTop: cardSide(on: screen).top)
         }
         if settings.placement == .free { settings.freeCenter = center } else { heldCenter = center }
@@ -407,7 +407,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     /// The pointer left the picture after size steps: with Snap to Corners on, it settles back into
     /// its corner (the one it was resized from, so a picture that grew past the middle of the screen
     /// doesn't jump to the other side).
-    private func settleHeld() {
+    private func settleIntoCorner() {
         guard heldCenter != nil, !panel.pipView.pointerIn, !panel.pipView.isDragging else { return }
         heldCenter = nil
         relayout(animated: true)
@@ -442,7 +442,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
 
     /// The picture's height at a size choice, on its screen now.
     private func height(at size: Int) -> CGFloat {
-        Layout.make(screen: screen, aspect: aspect, sizePercent: size, shape: settings.shape, corner: settings.corner).content.height
+        Layout.forScreen(screen: screen, aspect: aspect, sizePercent: size, shape: settings.shape, corner: settings.corner).content.height
     }
 
     @objc private func setShape(_ sender: NSMenuItem) {
@@ -484,12 +484,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
     /// was, even past the display's edge), not where it was last dropped.
     private func currentLayout(on screen: NSScreen) -> Layout {
         let side = cardSide(on: screen)
-        let rest = Layout.make(screen: screen, aspect: aspect, sizePercent: settings.sizePercent, shape: settings.shape,
+        let rest = Layout.forScreen(screen: screen, aspect: aspect, sizePercent: settings.sizePercent, shape: settings.shape,
                                corner: settings.corner, freeCenter: heldCenter ?? (settings.placement == .free ? settings.freeCenter : nil),
                                cardOnLeft: side.left, cardOnTop: side.top)
         guard panel.pipView.isDragging, let was = lastLayout?.content else { return rest }
         let s = rest.content.size
-        return Layout.build(content: NSRect(x: (was.midX - s.width / 2).rounded(), y: (was.midY - s.height / 2).rounded(), width: s.width, height: s.height),
+        return Layout.forPicture(content: NSRect(x: (was.midX - s.width / 2).rounded(), y: (was.midY - s.height / 2).rounded(), width: s.width, height: s.height),
                             shape: settings.shape, cardOnLeft: side.left, cardOnTop: side.top, cardInside: !rest.controls.beside)
     }
 
@@ -578,7 +578,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Capt
         frontHiding = FrontHiding()
         heldCenter = nil
         panel.orderOut(nil)
-        panel.pipView.clear()
+        panel.pipView.clearPicture()
         lastStop = reason
         if let reason { NSLog("Window Raft: \(reason)") }
     }

@@ -68,7 +68,7 @@ final class Updater {
             zip = asset(".zip"); sig = asset(".zip.sig")
             // an update already found to need a newer macOS isn't offered again (a later one is)
             let tooNew = UserDefaults.standard.string(forKey: Updater.needsNewerMacOSKey) == version
-            if Updater.newer(version, than: Updater.currentVersion) && !tooNew {
+            if Updater.isNewer(version, than: Updater.currentVersion) && !tooNew {
                 phase = .available(version)
             } else if !quiet {
                 phase = .upToDate
@@ -97,7 +97,7 @@ final class Updater {
             // 2. unpack it apart from everything else, and check it is Window Raft at the version expected
             let work = FileManager.default.temporaryDirectory.appendingPathComponent("WindowRaftUpdate-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            try Updater.run("/usr/bin/ditto", ["-x", "-k", zipFile.path, work.path])
+            try Updater.runTool("/usr/bin/ditto", ["-x", "-k", zipFile.path, work.path])
             let app = work.appendingPathComponent("Window Raft.app")
             guard let info = Bundle(url: app)?.infoDictionary,
                   info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
@@ -107,11 +107,11 @@ final class Updater {
             // 2a. it must run on this Mac: otherwise a working copy would be replaced by one macOS
             // refuses to open, so it isn't installed, and isn't offered again
             let minimum = info["LSMinimumSystemVersion"] as? String
-            guard Updater.runs(minimum: minimum) else {
+            guard Updater.macOSMeets(minimum: minimum) else {
                 UserDefaults.standard.set(version, forKey: Updater.needsNewerMacOSKey)
                 throw Problem("Window Raft \(version) needs macOS \(minimum ?? "?") or later, so it wasn't installed.")
             }
-            try Updater.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+            try Updater.runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
             // 3. replace this copy (the old one goes to the Trash, so it can be put back) and reopen
             let here = Bundle.main.bundleURL
             try FileManager.default.trashItem(at: here, resultingItemURL: nil)
@@ -161,7 +161,7 @@ final class Updater {
         return key.isValidSignature(sig, for: data)
     }
 
-    nonisolated static func newer(_ a: String, than b: String) -> Bool {
+    nonisolated static func isNewer(_ a: String, than b: String) -> Bool {
         let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
         for i in 0..<max(x.count, y.count) {
             let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
@@ -171,13 +171,13 @@ final class Updater {
     }
 
     /// Whether this Mac's macOS is at least `minimum` (nil: no minimum stated).
-    nonisolated static func runs(minimum: String?, on os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Bool {
+    nonisolated static func macOSMeets(minimum: String?, on os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Bool {
         guard let minimum else { return true }
         let here = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
-        return !newer(minimum, than: here)
+        return !isNewer(minimum, than: here)
     }
 
-    static func run(_ tool: String, _ args: [String]) throws {
+    static func runTool(_ tool: String, _ args: [String]) throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args

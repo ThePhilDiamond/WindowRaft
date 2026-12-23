@@ -40,7 +40,7 @@ enum DragPlacement {
     static func place(content: NSRect, pointer: NSPoint, displays: [DisplayArea], home: Int, cardOnLeft: Bool, cardOnTop: Bool,
                       cardInside: Bool, aspect: CGFloat, sizePercent: Int, shape: Shape, corner: Corner) -> Result {
         let frames = displays.map(\.frame)
-        func others(_ i: Int) -> [NSRect] { frames.enumerated().filter { $0.offset != i }.map(\.element) }
+        func otherDisplays(_ i: Int) -> [NSRect] { frames.enumerated().filter { $0.offset != i }.map(\.element) }
         let target = display(under: pointer, in: frames) ?? home
         // A fresh placement: on a change of display, or when the drag's picture isn't on its display
         // at all (a display went away mid-drag). The picture goes wholly onto the display, at its
@@ -49,25 +49,25 @@ enum DragPlacement {
         // drop does that), so the pointer stays on it as it crosses past a menu bar or Dock.
         if target != home || !content.intersects(frames[home]) {
             let d = displays[target]
-            let size = Layout.make(screenFrame: d.frame, visibleFrame: d.visibleFrame, aspect: aspect, sizePercent: sizePercent,
+            let size = Layout.forScreen(screenFrame: d.frame, visibleFrame: d.visibleFrame, aspect: aspect, sizePercent: sizePercent,
                                    shape: shape, corner: corner).content.size
             let c = center(keeping: pointer, in: content, size: size)
             let left = c.x < d.visibleFrame.midX, top = c.y > d.visibleFrame.midY
-            let fresh = Layout.make(screenFrame: d.frame, visibleFrame: d.visibleFrame, aspect: aspect, sizePercent: sizePercent,
+            let fresh = Layout.forScreen(screenFrame: d.frame, visibleFrame: d.visibleFrame, aspect: aspect, sizePercent: sizePercent,
                                     shape: shape, corner: corner, freeCenter: c, cardOnLeft: left, cardOnTop: top)
-            let L = Layout.build(content: within(d.frame, centered: c, size: fresh.content.size), shape: shape,
+            let L = Layout.forPicture(content: fitInside(d.frame, centered: c, size: fresh.content.size), shape: shape,
                                  cardOnLeft: left, cardOnTop: top, cardInside: !fresh.controls.beside)
-            return Result(layout: L.clipped(home: d.frame, others: others(target)), home: target, switched: true, cardOnLeft: left, cardOnTop: top)
+            return Result(layout: L.clipped(home: d.frame, others: otherDisplays(target)), home: target, switched: true, cardOnLeft: left, cardOnTop: top)
         }
         let d = displays[home]
-        let left = Controls.side(current: cardOnLeft, centerX: content.midX, area: d.visibleFrame)
-        let top = Controls.top(current: cardOnTop, centerY: content.midY, area: d.visibleFrame)
-        let L = Layout.build(content: content, shape: shape, cardOnLeft: left, cardOnTop: top, cardInside: cardInside)
-        return Result(layout: L.clipped(home: d.frame, others: others(home)), home: home, switched: false, cardOnLeft: left, cardOnTop: top)
+        let left = Controls.cardOnLeft(current: cardOnLeft, centerX: content.midX, area: d.visibleFrame)
+        let top = Controls.cardOnTop(current: cardOnTop, centerY: content.midY, area: d.visibleFrame)
+        let L = Layout.forPicture(content: content, shape: shape, cardOnLeft: left, cardOnTop: top, cardInside: cardInside)
+        return Result(layout: L.clipped(home: d.frame, others: otherDisplays(home)), home: home, switched: false, cardOnLeft: left, cardOnTop: top)
     }
 
     /// A rectangle of `size` centered on `c` as far as `area` allows, wholly inside it.
-    static func within(_ area: NSRect, centered c: NSPoint, size: CGSize) -> NSRect {
+    static func fitInside(_ area: NSRect, centered c: NSPoint, size: CGSize) -> NSRect {
         NSRect(x: min(max((c.x - size.width / 2).rounded(), area.minX), area.maxX - size.width),
                y: min(max((c.y - size.height / 2).rounded(), area.minY), area.maxY - size.height),
                width: size.width, height: size.height)
@@ -95,28 +95,28 @@ extension Layout {
     /// beyond keeps the window's shadow room (nothing is drawn there, and the window keeps its size
     /// for the slide into a corner). The picture keeps its place; any part of it past a cut isn't shown.
     func clipped(home: NSRect, others: [NSRect]) -> Layout {
-        guard Self.cut(window, home: home, others: others) != window else { return self }
+        guard Self.cutToDisplay(window, home: home, others: others) != window else { return self }
         // something is cut: on whole points, so each cut edge lands exactly on the display's edge
         // (only then, so an uncut window keeps its size for the slide into a corner)
-        let w = Self.cut(window.integral, home: home, others: others)
+        let w = Self.cutToDisplay(window.integral, home: home, others: others)
         guard w.width > 0, w.height > 0 else { return self }
         return Layout(content: content, window: w, pad: pad, radius: radius, controls: controls)
     }
 
     /// `window` with each edge that reaches onto another display moved back to the display's edge.
-    private static func cut(_ window: NSRect, home: NSRect, others: [NSRect]) -> NSRect {
+    private static func cutToDisplay(_ window: NSRect, home: NSRect, others: [NSRect]) -> NSRect {
         var w = window
-        func meets(_ r: NSRect) -> Bool { others.contains { $0.intersects(r) } }
-        if w.maxY > home.maxY, meets(NSRect(x: w.minX, y: home.maxY, width: w.width, height: w.maxY - home.maxY)) {
+        func onOtherDisplay(_ r: NSRect) -> Bool { others.contains { $0.intersects(r) } }
+        if w.maxY > home.maxY, onOtherDisplay(NSRect(x: w.minX, y: home.maxY, width: w.width, height: w.maxY - home.maxY)) {
             w.size.height = home.maxY - w.minY
         }
-        if w.minY < home.minY, meets(NSRect(x: w.minX, y: w.minY, width: w.width, height: home.minY - w.minY)) {
+        if w.minY < home.minY, onOtherDisplay(NSRect(x: w.minX, y: w.minY, width: w.width, height: home.minY - w.minY)) {
             w = NSRect(x: w.minX, y: home.minY, width: w.width, height: w.maxY - home.minY)
         }
-        if w.maxX > home.maxX, meets(NSRect(x: home.maxX, y: w.minY, width: w.maxX - home.maxX, height: w.height)) {
+        if w.maxX > home.maxX, onOtherDisplay(NSRect(x: home.maxX, y: w.minY, width: w.maxX - home.maxX, height: w.height)) {
             w.size.width = home.maxX - w.minX
         }
-        if w.minX < home.minX, meets(NSRect(x: w.minX, y: w.minY, width: home.minX - w.minX, height: w.height)) {
+        if w.minX < home.minX, onOtherDisplay(NSRect(x: w.minX, y: w.minY, width: home.minX - w.minX, height: w.height)) {
             w = NSRect(x: home.minX, y: w.minY, width: w.maxX - home.minX, height: w.height)
         }
         return w

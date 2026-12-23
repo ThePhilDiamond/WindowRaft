@@ -69,7 +69,7 @@ final class Capture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate,
     /// Shows the system window picker; a choice starts capture. While a window floats (Switch
     /// Window), it stops first: the picker attached to a running capture lets a window be added
     /// to it (two in one picture, and macOS asks for the Screen Recording permission).
-    func pick() {
+    func showPicker() {
         // the window floating now isn't offered again: choosing it would only start it over
         picker.defaultConfiguration = Self.pickerConfiguration(leavingOut: stream == nil ? nil : windowID)
         if stream != nil { end(reason: nil) }
@@ -83,8 +83,8 @@ final class Capture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate,
 
     /// Called whenever the panel's size or shape changes.
     func setPixelSize(_ size: CGSize) {
-        let capped = cap(size)
-        let new = CGSize(width: Self.even(capped.width), height: Self.even(capped.height))
+        let capped = capToWindow(size)
+        let new = CGSize(width: Self.roundToEven(capped.width), height: Self.roundToEven(capped.height))
         guard new != pixelSize else { return }
         pixelSize = new
         stream?.updateConfiguration(makeConfiguration()) { error in
@@ -120,7 +120,7 @@ final class Capture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate,
             if self.stream != nil { self.end(reason: nil) }   // the old window stops before the new one starts
             self.picking = true
             self.picker.isActive = true
-            self.use(filter)
+            self.beginCapture(filter)
         }
     }
 
@@ -158,7 +158,7 @@ final class Capture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate,
         }
     }
 
-    private func use(_ filter: SCContentFilter) {
+    private func beginCapture(_ filter: SCContentFilter) {
         current = filter
         windowID = filter.includedWindows.first?.windowID
         if let id = windowID { delegate?.captureWindow(id, inFront: nil) }   // a new window starts over
@@ -171,7 +171,7 @@ final class Capture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate,
         let size = filter.contentRect.size
         if size.width > 0 && size.height > 0 { aspect = size.width / size.height; windowPoints = size }
         if filter.pointPixelScale > 0 { windowScale = CGFloat(filter.pointPixelScale) }
-        pixelSize = Self.evenSize(cap(delegate?.captureLayout(forAspect: aspect) ?? pixelSize))
+        pixelSize = Self.roundSizeToEven(capToWindow(delegate?.captureLayout(forAspect: aspect) ?? pixelSize))
 
         let s = SCStream(filter: filter, configuration: makeConfiguration(), delegate: self)
         do {
@@ -287,12 +287,12 @@ final class Capture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate,
     }
 
     /// No larger than the window's own pixels: capturing more only adds work, not detail.
-    private func cap(_ size: CGSize) -> CGSize {
+    private func capToWindow(_ size: CGSize) -> CGSize {
         guard windowPoints.width > 0, windowPoints.height > 0, size.width > 0, size.height > 0 else { return size }
         let limit = min(windowPoints.width * windowScale / size.width, windowPoints.height * windowScale / size.height, 1)
         return CGSize(width: size.width * limit, height: size.height * limit)
     }
 
-    private static func even(_ x: CGFloat) -> CGFloat { max(2, (x / 2).rounded() * 2) }
-    private static func evenSize(_ s: CGSize) -> CGSize { CGSize(width: even(s.width), height: even(s.height)) }
+    private static func roundToEven(_ x: CGFloat) -> CGFloat { max(2, (x / 2).rounded() * 2) }
+    private static func roundSizeToEven(_ s: CGSize) -> CGSize { CGSize(width: roundToEven(s.width), height: roundToEven(s.height)) }
 }
